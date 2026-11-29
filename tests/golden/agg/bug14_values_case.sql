@@ -1,0 +1,2 @@
+-- KeywordError (keyword: None)
+-- AGG: If any item in `values` is string, then `aggfunc` is required.
