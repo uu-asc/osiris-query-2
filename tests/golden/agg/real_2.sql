@@ -1,27 +1,3 @@
-/*
-[parameters.cte]
-select = { type = "str|list[str]|dict[str, str]", optional = true }
-where = { type = "str|list[str]", optional = true }
-order_by = { type = "str|list[str]", optional = true }
-n = { type = "int", optional = true }
-random = { type = "bool", default = false }
-cte = { type = "str", default = "cte$" }
-
-[parameters.aggregation]
-aggfunc = { type = "str", optional = true }
-distinct = { type = "bool", default = false }
-columns = { type = "list[str]", optional = true }
-values = { type = "str|list[str]|list[dict[str,str]]", optional = true }
-label_val = { type = "str", default = "aantal" }
-keep_na = { type = "bool", default = false }
-label_na = { type = "str", default = "<NA>" }
-totals = { type = "bool", default = false }
-grouping_sets = { type = "str|list[str]", optional = true }
-cube_totals = { type = "bool", default = false }
-label_totals = { type = "str", default = "Total" }
-*/
-
-
 with cte$ as (
     select herkomst_nationaliteit, type_vooropleiding, school_naam, studentnummer
     from vooropleidingen
@@ -46,17 +22,21 @@ agg$ as (
         grouping(school_naam) school_naam$group,
         count(distinct studentnummer) studentnummer
     from query$
-    
     group by
         grouping sets (
-            (herkomst_nationaliteit, type_vooropleiding, school_naam),        (type_vooropleiding, school_naam),        (herkomst_nationaliteit),        ()    )    
+            (herkomst_nationaliteit, type_vooropleiding, school_naam),
+            (type_vooropleiding, school_naam),
+            (herkomst_nationaliteit),
+            ()
+        )
     order by
         grouping(herkomst_nationaliteit),
         herkomst_nationaliteit,
         grouping(type_vooropleiding),
         type_vooropleiding,
         grouping(school_naam),
-        school_naam)
+        school_naam
+)
 
 select
     case
@@ -75,5 +55,4 @@ select
         else 'Total'
     end school_naam,
     studentnummer
-
 from agg$

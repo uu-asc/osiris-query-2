@@ -1,25 +1,3 @@
-/*
-[parameters.cte]
-select = { type = "str|list[str]|dict[str, str]", optional = true }
-where = { type = "str|list[str]", optional = true }
-order_by = { type = "str|list[str]", optional = true }
-n = { type = "int", optional = true }
-random = { type = "bool", default = false }
-cte = { type = "str", default = "cte$" }
-
-[parameters.aggregation]
-aggfunc = { type = "str", optional = true }
-distinct = { type = "bool", default = false }
-columns = { type = "list[str]", optional = true }
-values = { type = "str|list[str]|list[dict[str,str]]", optional = true }
-label_val = { type = "str", default = "aantal" }
-keep_na = { type = "bool", default = false }
-label_na = { type = "str", default = "<NA>" }
-totals = { type = "bool", default = false }
-grouping_sets = { type = "str|list[str]", optional = true }
-cube_totals = { type = "bool", default = false }
-label_totals = { type = "str", default = "Total" }
-*/
 with s as (
     select faculteit, opleiding, vt_dt, status, studentnummer, bedrag
     from studenten
@@ -46,26 +24,24 @@ agg$ as (
         opleiding,
         grouping(opleiding) opleiding$group,
         sum(bedrag) totaal,
-        count(case when vt_dt = 'VT' then 1 end ) voltijd
+        count(case when vt_dt = 'VT' then 1 end) voltijd
     from query$
-    
     group by
         grouping sets (
             (faculteit, opleiding),
             (faculteit),
             ()
         )
-
     having
         1 = 1
         and sum(bedrag) > 0
         and count(*) > 1
-    
     order by
         grouping(faculteit),
         faculteit,
         grouping(opleiding),
-        opleiding)
+        opleiding
+)
 
 select
     case
@@ -80,5 +56,4 @@ select
     end opleiding,
     totaal,
     voltijd
-
 from agg$

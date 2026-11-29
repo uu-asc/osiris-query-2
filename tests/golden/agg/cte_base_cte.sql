@@ -1,12 +1,3 @@
-/*
-[parameters.cte]
-select = { type = "str|list[str]|dict[str, str]", optional = true }
-where = { type = "str|list[str]", optional = true }
-order_by = { type = "str|list[str]", optional = true }
-n = { type = "int", optional = true }
-random = { type = "bool", default = false }
-cte = { type = "str", default = "cte$" }
-*/
 with s as (
     select faculteit, opleiding, vt_dt, status, studentnummer, bedrag
     from studenten
@@ -21,7 +12,8 @@ cte$ as (
 query$ as (
     select *
     from cte$
-    where status = 'actief'
+    where
+        status = 'actief'
     fetch first 10 rows only
 )
 

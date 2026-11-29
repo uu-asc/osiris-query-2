@@ -360,6 +360,14 @@ def sql_html(sql: str) -> str:
     return _render_html('sql.html.j2', rows=_html_rows(lines, range(1, len(lines) + 1)))
 
 
+class TemplateRaise(Exception):
+    """
+    Raised by the `raise()` helper in templates, and by the library's own
+    keyword validation (`query.compose`). Internal: `get_sql` converts it to
+    KeywordError (library) or TemplateError (the user's own template).
+    """
+
+
 class _Displayable:
     """Display hooks shared by the reported errors (not ConfigError)."""
 

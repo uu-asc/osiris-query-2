@@ -158,10 +158,10 @@ class KeywordErrorTest(DefinitionErrorTest):
 
 class WrapSqlEnvTest(DefinitionErrorTest):
     def test_wrap_sql_uses_passed_env(self) -> None:
-        (self.root / 'utils').mkdir()
-        (self.root / 'utils' / 'wrapper.sql').write_text('-- own wrapper\n{{ main_statement }}', encoding='utf-8')
+        (self.root / 'utils' / 'stage').mkdir(parents=True)
+        (self.root / 'utils' / 'stage' / 'filter.sql').write_text('-- own filter', encoding='utf-8')
         sql = get_sql('plain', env=self.env, where='a > 1')
-        self.assertTrue(sql.text.startswith('-- own wrapper'))
+        self.assertIn('-- own filter', sql.text)
 
 
 if __name__ == '__main__':

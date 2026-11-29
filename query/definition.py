@@ -21,21 +21,15 @@ from sqlparse.tokens import CTE, DML
 
 from query import utils
 from query import aggspec
+from query import compose
 from query.config import CONFIG, get_paths_from_config
 from query import errors
-from query.errors import KeywordError, QueryNotFound, TemplateError
+from query.errors import KeywordError, QueryNotFound, TemplateError, TemplateRaise
 
 
 SqlString: TypeAlias = str
 
 DEFAULT_QUERY_NAME = '<inline>'
-
-
-class TemplateRaise(Exception):
-    """
-    Raised by the `raise()` helper in templates. Internal: `get_sql` converts
-    it to KeywordError (library templates) or TemplateError (the user's own).
-    """
 
 
 def get_template_loader(
@@ -585,12 +579,12 @@ def wrap_sql(
     **kwargs
 ) -> str:
     """
-    Wraps SQL query with a wrapper template that allows for ad hoc modifications of the query (such as: randomize order, fetch only first n rows, etc.)
+    Wraps SQL query in stages that allow for ad hoc modifications of the query (such as: randomize order, fetch only first n rows, aggregate, etc.). The stages are composed by `query.compose`; their layout is in `definitions/utils/stage/`.
 
     Parameters:
     - sql (str): The input SQL query.
     - env (Environment|None): The Jinja2 environment. Use default if None.
-    - **kwargs: Additional keyword arguments to be passed to wrapper.
+    - **kwargs: Keywords for the stages (`UTIL_KEYWORDS`, `AGG_KEYWORDS`); others are ignored.
 
     Returns:
     str: The wrapped SQL query.
@@ -599,15 +593,13 @@ def wrap_sql(
     has_cte = any(token.ttype is CTE for token in tokens)
     body, main_statement = split_sql_from_tokens(tokens)
 
-    env = ENV if env is None else env
-    template = env.get_template('utils/wrapper.sql')
-    rendered = template.render(
-        has_cte = has_cte,
-        body = body,
-        main_statement = main_statement,
+    return compose.compose(
+        ENV if env is None else env,
+        body=body,
+        has_cte=has_cte,
+        main_statement=main_statement,
         **kwargs
     )
-    return rendered
 
 
 def split_sql_from_tokens(

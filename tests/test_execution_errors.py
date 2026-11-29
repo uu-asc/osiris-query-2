@@ -8,13 +8,11 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pandas as pd
-from jinja2 import meta
 
-from query import definition, errors, execution
+from query import compose, definition, errors, execution
 from query.connections.connection import module_getattr
 from query.definition import (
     AGG_KEYWORDS,
-    ENV,
     EXECUTION_KEYWORDS,
     UTIL_KEYWORDS,
     get_environment,
@@ -288,15 +286,13 @@ class ModuleGetattrTest(unittest.TestCase):
 
 
 class KeywordListsTest(unittest.TestCase):
-    INTERNAL = {'body', 'has_cte', 'main_statement', 'handle_where'}
-
-    def test_library_templates_use_only_listed_keywords(self) -> None:
-        keywords = set(UTIL_KEYWORDS) | set(AGG_KEYWORDS)
-        for name in ['utils/wrapper.sql', 'utils/cte.sql', 'utils/agg.sql']:
-            source, *_ = ENV.loader.get_source(ENV, name)
-            variables = meta.find_undeclared_variables(ENV.parse(source)) - self.INTERNAL
-            with self.subTest(template=name):
-                self.assertLessEqual(variables, keywords)
+    def test_compose_reads_exactly_the_listed_keywords(self) -> None:
+        parameters = inspect.signature(compose.compose).parameters.values()
+        keywords = {
+            p.name for p in parameters
+            if p.kind is p.KEYWORD_ONLY and p.name not in {'body', 'has_cte', 'main_statement'}
+        }
+        self.assertEqual(keywords, set(UTIL_KEYWORDS) | set(AGG_KEYWORDS))
 
     def test_execution_keywords_match_signatures(self) -> None:
         def keyword_only(f) -> set[str]:
