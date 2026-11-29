@@ -30,6 +30,10 @@ dependencies:
   - jupyter
   - jupyterlab
   - ipykernel
+  - jupyterlab_vim
+  - jupyterlab-quickopen
+  - jupyterlab-favorites
+  - jupyterlab-search-replace
   # templating
   - jinja2
   - markdown
