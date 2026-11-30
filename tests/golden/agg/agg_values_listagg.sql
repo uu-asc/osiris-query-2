@@ -17,7 +17,7 @@ agg$ as (
         grouping(faculteit) faculteit$group,
         opleiding,
         grouping(opleiding) opleiding$group,
-        LISTAGG(vt_dt) vt_dt
+        LISTAGG(vt_dt, ', ') within group (order by vt_dt) vt_dt
     from query$
     group by
         faculteit,

@@ -10,6 +10,8 @@ library = []
 label_totals = "Total"
 label_na = "<NA>"
 label_val = "count"
+listagg_sep = ", "
+listagg_overflow = "error"
 
 # One section per connection. Importing a connection module (e.g.
 # `from query import osiris`) validates its section and reports all problems

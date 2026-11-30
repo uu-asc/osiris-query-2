@@ -25,10 +25,11 @@ def _kw(section: str, doc: str, *, default: Any = None, shared: bool = False) ->
     - section: 'CTE' (the query itself) or 'AGG' (aggregation).
     - doc: Description for the docstring. Line breaks are kept.
     - default: Default; shown in the docstring unless None.
-    - shared: A setting shared with the query template, not a wrap keyword:
-      its value comes from config (`[defaults.aggregation]`) on every call
-      and the template may use it too. Passing it doesn't wrap the query,
-      isn't a collision with a template variable, and needs no aggregation.
+    - shared: A setting, not a wrap keyword: its value comes from config
+      (`[defaults.aggregation]`) on every call, so a passed value can't be
+      told apart from config. Passing it doesn't wrap the query, isn't a
+      collision with a template variable (the template may use it), and
+      needs no aggregation.
     """
     return field(
         default=default,
@@ -87,7 +88,10 @@ class WrapKeywords:
         '* case: case statement to aggregate\n'
         '* name: name for resulting aggregated column\n'
         '* distinct: whether to aggregate only distinct values; when not\n'
-        '  set, the call-level `distinct` applies')
+        '  set, the call-level `distinct` applies\n'
+        '* sep, order_by, overflow: listagg only; separator (when not set,\n'
+        '  `listagg_sep`), order within the list (default: the value itself),\n'
+        '  overflow (when not set, `listagg_overflow`)')
     having: str | list[str] | None = _kw(
         'AGG', 'Criteria on the aggregated result. Optional.')
     label_val: str = _kw(
@@ -120,6 +124,19 @@ class WrapKeywords:
         default=False)
     label_totals: str = _kw(
         'AGG', 'What label to use for total rows.', default='Total', shared=True)
+    listagg_sep: str = _kw(
+        'AGG',
+        "Separator of listagg measures that don't set their own `sep`;\n"
+        "'' for none.",
+        default=', ',
+        shared=True)
+    listagg_overflow: Literal['error', 'truncate'] = _kw(
+        'AGG',
+        "What listagg measures that don't set their own `overflow` do when\n"
+        "the result exceeds 4000 bytes: 'error' (ORA-01489) or 'truncate'\n"
+        "(cut off, ending in '...' and the number of omitted values).",
+        default='error',
+        shared=True)
 
     @classmethod
     def from_kwargs(cls, kwargs: Mapping[str, Any]) -> 'WrapKeywords':

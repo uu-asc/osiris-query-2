@@ -20,8 +20,10 @@ class WrapKeywordsTest(unittest.TestCase):
                 self.assertIn(f.metadata['section'], {'CTE', 'AGG'})
                 self.assertTrue(f.metadata['doc'])
 
-    def test_shared_settings_are_the_labels(self) -> None:
-        self.assertEqual(set(NAMES) - set(TRIGGERS), {'label_na', 'label_totals', 'label_val'})
+    def test_shared_settings(self) -> None:
+        self.assertEqual(
+            set(NAMES) - set(TRIGGERS),
+            {'label_na', 'label_totals', 'label_val', 'listagg_sep', 'listagg_overflow'})
 
     def test_agg_only(self) -> None:
         self.assertEqual(
@@ -115,11 +117,57 @@ class DialectTest(unittest.TestCase):
         self.assertEqual(ORACLE.measure(Measure('count', 'x', 'n', True)), 'count(distinct x) n')
         self.assertEqual(ORACLE.measure(Measure('count', 'x', None)), 'count(x)')
 
+    def test_listagg(self) -> None:
+        m = Measure('listagg', 'x', 'x', sep=', ', order_by=('x',), overflow='error')
+        self.assertEqual(ORACLE.measure(m), "listagg(x, ', ') within group (order by x) x")
+        m = Measure('LISTAGG', 'x', 'x', True, sep="'", order_by=('y', 'z desc'), overflow='truncate')
+        self.assertEqual(
+            ORACLE.measure(m),
+            "LISTAGG(distinct x, '''' on overflow truncate) within group (order by y, z desc) x")
+        m = Measure('listagg', 'x', 'x', sep='', order_by=('x',), overflow='truncate')
+        self.assertEqual(
+            ORACLE.measure(m), 'listagg(x on overflow truncate) within group (order by x) x')
+
     def test_fragments(self) -> None:
         self.assertEqual(ORACLE.random_order(), 'dbms_random.value')
         self.assertEqual(ORACLE.limit(10), 'fetch first 10 rows only')
         self.assertEqual(ORACLE.to_text('a'), 'to_char(a)')
 
+
+
+class ListaggTest(unittest.TestCase):
+    def measures(self, values, **kwargs):
+        return WrapKeywords(values=values, **kwargs).normalise().agg.measures
+
+    def test_call_level_and_config(self) -> None:
+        (m,) = self.measures('x', aggfunc='listagg', listagg_sep=';')
+        self.assertEqual((m.sep, m.order_by, m.overflow), (';', ('x',), 'error'))
+        (m,) = self.measures('x', aggfunc='listagg')       # field defaults
+        self.assertEqual((m.sep, m.overflow), (', ', 'error'))
+
+    def test_measure_overrides_call_level(self) -> None:
+        item = {'aggfunc': 'listagg', 'column': 'x', 'sep': '', 'order_by': ['y', 'z'],
+                'overflow': 'truncate'}
+        (m,) = self.measures(item, listagg_sep=';', listagg_overflow='error')
+        self.assertEqual((m.sep, m.order_by, m.overflow), ('', ('y', 'z'), 'truncate'))
+        (m,) = self.measures({**item, 'sep': None, 'order_by': None}, listagg_sep=';')
+        self.assertEqual((m.sep, m.order_by), (';', ('x',)))
+
+    def test_other_functions_get_no_options(self) -> None:
+        (m,) = self.measures('x', aggfunc='count', listagg_sep=';')
+        self.assertEqual((m.sep, m.order_by, m.overflow), (None, (), None))
+
+    def test_errors(self) -> None:
+        for kwargs, keywords in (
+            ({'values': {'aggfunc': 'count', 'column': 'x', 'sep': ';'}}, ('values',)),
+            ({'values': {'aggfunc': 'listagg', 'column': 'x', 'overflow': 'cut'}}, ('values',)),
+            ({'values': {'aggfunc': 'listagg', 'column': 'x', 'sep': 1}}, ('values',)),
+            ({'values': 'x', 'aggfunc': 'listagg', 'listagg_overflow': 'cut'}, ('listagg_overflow',)),
+            ({'values': 'x', 'aggfunc': 'listagg', 'listagg_sep': None}, ('listagg_sep',)),
+        ):
+            with self.subTest(**kwargs), self.assertRaises(InvalidKeyword) as cm:
+                WrapKeywords(**kwargs).normalise()
+            self.assertEqual(cm.exception.keywords, keywords)
 
 
 class AggOrderByTest(unittest.TestCase):

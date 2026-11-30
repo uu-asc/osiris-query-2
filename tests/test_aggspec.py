@@ -85,6 +85,16 @@ class TestAggregationBuilder(unittest.TestCase):
         self.assertNotIn('distinct', count.column("category").build())
         self.assertIs(count.column("category").distinct(False).build()['distinct'], False)
 
+    def test_listagg_options(self) -> None:
+        """sep, order_by and overflow are in the spec only once set"""
+        self.assertEqual(listagg.column("x").build(), {
+            'aggfunc': 'LISTAGG', 'column': 'x', 'name': 'x'})
+        agg = listagg.column("x").sep("").order_by(["y", "z"]).overflow("truncate")
+        self.assertEqual((agg.sep(), agg.order_by(), agg.overflow()), ("", ["y", "z"], "truncate"))
+        self.assertEqual(agg.build(), {
+            'aggfunc': 'LISTAGG', 'column': 'x', 'name': 'x',
+            'sep': '', 'order_by': ['y', 'z'], 'overflow': 'truncate'})
+
     def test_getter_methods(self) -> None:
         """Test that methods work as getters when called without arguments"""
         agg = (

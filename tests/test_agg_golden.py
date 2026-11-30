@@ -39,7 +39,10 @@ UPDATE = bool(os.environ.get('OQ2_UPDATE_GOLDEN'))
 
 # Pinned, so that a local config/config.toml can't change the references.
 # Same values as `[defaults.aggregation]` in config.default.toml.
-DEFAULTS = {'label_totals': 'Total', 'label_na': '<NA>', 'label_val': 'count'}
+DEFAULTS = {
+    'label_totals': 'Total', 'label_na': '<NA>', 'label_val': 'count',
+    'listagg_sep': ', ', 'listagg_overflow': 'error',
+}
 
 
 # region base queries
@@ -180,6 +183,30 @@ case('agg_values_builder_and_string', PLAIN,
      columns=['faculteit'])
 case('agg_values_listagg', PLAIN,
      values=[aggspec.listagg.column('vt_dt')], columns=['faculteit', 'opleiding'])
+
+# agg: listagg options (measure < call < config)
+case('agg_listagg_builder_options', PLAIN,
+     values=aggspec.listagg.column('vt_dt').sep('; ').order_by('vt_dt desc').distinct(True)
+     .overflow('truncate'),
+     columns=['faculteit', 'opleiding'])
+case('agg_listagg_mapping_options', PLAIN,
+     values={'aggfunc': 'listagg', 'column': 'vt_dt', 'sep': '; ',
+             'order_by': ['opleiding', 'vt_dt'], 'overflow': 'truncate'},
+     columns=['faculteit'])
+case('agg_listagg_distinct_other_order', PLAIN,   # distinct, ordered by another column
+     values=aggspec.listagg.column('vt_dt').distinct(True).order_by('opleiding'),
+     columns=['faculteit'])
+case('agg_listagg_call_level', PLAIN,
+     aggfunc='listagg', values='vt_dt', listagg_sep=' | ', listagg_overflow='truncate',
+     columns=['faculteit', 'opleiding'])
+case('agg_listagg_no_sep', PLAIN,
+     aggfunc='listagg', values='vt_dt', listagg_sep='', columns=['faculteit', 'opleiding'])
+case('agg_listagg_sep_quote', PLAIN,
+     values=aggspec.listagg.column('vt_dt').sep("', '"), columns=['faculteit'])
+case('agg_listagg_option_on_count', PLAIN,      # error: listagg options on count
+     values=aggspec.count.column('vt_dt').sep('; '), columns=['faculteit'])
+case('agg_listagg_overflow_invalid', PLAIN,     # error
+     aggfunc='listagg', values='vt_dt', listagg_overflow='cut', columns=['faculteit'])
 
 # agg: distinct (call level vs per value)
 case('agg_distinct_str', PLAIN, aggfunc='count', values='studentnummer', distinct=True, columns=['faculteit'])

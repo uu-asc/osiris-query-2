@@ -30,6 +30,16 @@ Complex Conditions:
     ...     .build()
     ... )
 
+listagg:
+    >>> spec = (
+    ...     listagg
+    ...     .column("vt_dt")
+    ...     .sep("; ")
+    ...     .order_by("vt_dt")
+    ...     .overflow("truncate")
+    ...     .build()
+    ... )
+
 Pre-configured Builders:
     The module provides pre-configured builders for common aggregation functions:
     - count: COUNT aggregation
@@ -222,6 +232,61 @@ class AggregationBuilder:
 
         new = self.copy()
         new._spec['distinct'] = value
+        return new
+
+    @overload
+    def sep(self, value: None = None) -> str | None: ...
+
+    @overload
+    def sep(self, value: str) -> Self: ...
+
+    def sep(self, value: str | None = None) -> str | None | Self:
+        """
+        Get or set the separator (listagg only); '' for none. Not set: the
+        call-level `listagg_sep` applies.
+        """
+        if value is None:
+            return self._spec.get('sep')
+
+        new = self.copy()
+        new._spec['sep'] = value
+        return new
+
+    @overload
+    def order_by(self, value: None = None) -> str | list[str] | None: ...
+
+    @overload
+    def order_by(self, value: str | list[str]) -> Self: ...
+
+    def order_by(self, value: str | list[str] | None = None) -> str | list[str] | None | Self:
+        """
+        Get or set the order within the list (listagg only). Not set: ordered
+        by the value itself.
+        """
+        if value is None:
+            return self._spec.get('order_by')
+
+        new = self.copy()
+        new._spec['order_by'] = value
+        return new
+
+    @overload
+    def overflow(self, value: None = None) -> str | None: ...
+
+    @overload
+    def overflow(self, value: str) -> Self: ...
+
+    def overflow(self, value: str | None = None) -> str | None | Self:
+        """
+        Get or set what happens when the result exceeds 4000 bytes (listagg
+        only): 'error' or 'truncate'. Not set: the call-level
+        `listagg_overflow` applies.
+        """
+        if value is None:
+            return self._spec.get('overflow')
+
+        new = self.copy()
+        new._spec['overflow'] = value
         return new
 
     def copy(self) -> Self:

@@ -9,7 +9,7 @@ Known bug reproduced on purpose until its fix (number as in the design spec
 """
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from query.errors import InvalidKeyword
@@ -29,6 +29,10 @@ class Measure:
     expr: str | None        # column or case expression; None: '*'
     name: str | None
     distinct: bool = False
+    # listagg only (None / empty for other functions)
+    sep: str | None = None          # '' for none
+    order_by: tuple[str, ...] = ()  # order within the list
+    overflow: str | None = None     # 'error' | 'truncate'
 
 
 @dataclass(frozen=True)
@@ -162,7 +166,7 @@ def _agg(kw: 'WrapKeywords') -> Agg:
         columns=columns,
         measures=_measures(
             kw.aggfunc, kw.values, kw.distinct,
-            kw.label_val,
+            kw.label_val, kw.listagg_sep, kw.listagg_overflow,
         ),
         grouping_sets=grouping_sets,
         cube=form == 'cube',
@@ -257,12 +261,15 @@ def _measures(
     values: Any,
     distinct: bool,
     label_val: str,
+    listagg_sep: str,
+    listagg_overflow: str,
 ) -> tuple[Measure, ...]:
     """
     Every accepted form of `values` as measures. `distinct` (call level)
     applies to strings and to mappings that don't set their own (a missing
-    key or None); raises when it applies to none of them. Without `values`
-    the only measure is `count(*)`, named `label_val`.
+    key or None); raises when it applies to none of them. Likewise
+    `listagg_sep` and `listagg_overflow` for listagg measures. Without
+    `values` the only measure is `count(*)`, named `label_val`.
     """
     if not values:
         if aggfunc.lower() != 'count':
@@ -277,11 +284,13 @@ def _measures(
         if isinstance(item, Mapping):
             own = item.get('distinct')
             inherited |= own is None
-            measures.append(_measure_from_mapping(
-                aggfunc, item, distinct if own is None else bool(own)))
+            measures.append(_listagg(_measure_from_mapping(
+                aggfunc, item, distinct if own is None else bool(own)),
+                item, listagg_sep, listagg_overflow))
         else:
             inherited = True
-            measures.append(Measure(aggfunc, item, item, distinct))
+            measures.append(_listagg(
+                Measure(aggfunc, item, item, distinct), {}, listagg_sep, listagg_overflow))
     if distinct and not inherited:
         raise InvalidKeyword(
             ('distinct', 'values'),
@@ -295,6 +304,46 @@ def _measure_from_mapping(aggfunc: str | None, item: Mapping[str, Any], distinct
     expr = f"case {item['case']} end" if 'case' in item else item.get('column', '')
     name = item['name'] if 'name' in item else item.get('column')
     return Measure(item.get('aggfunc', aggfunc), expr, name, distinct)
+
+
+LISTAGG_OPTIONS = ('sep', 'order_by', 'overflow')
+OVERFLOW = ('error', 'truncate')
+
+
+def _listagg(
+    measure: Measure,
+    item: Mapping[str, Any],
+    listagg_sep: str,
+    listagg_overflow: str,
+) -> Measure:
+    """
+    `measure` with its listagg options: the item's own (a missing key or None:
+    not set), else the call-level ones; the order defaults to the value
+    itself. Raises when another function sets them.
+    """
+    own = {key: item[key] for key in LISTAGG_OPTIONS if item.get(key) is not None}
+    if (measure.func or '').lower() != 'listagg':
+        if own:
+            names = ', '.join(f'`{key}`' for key in own)
+            raise InvalidKeyword(
+                ('values',),
+                f'Measure {measure.name!r} uses {measure.func}; {names} only work with listagg.')
+        return measure
+    sep = own.get('sep', listagg_sep)
+    if not isinstance(sep, str):
+        keywords = ('values',) if 'sep' in own else ('listagg_sep',)
+        raise InvalidKeyword(keywords, f'The listagg separator must be a string, not {sep!r}.')
+    overflow = own.get('overflow', listagg_overflow)
+    if overflow not in OVERFLOW:
+        keywords = ('values',) if 'overflow' in own else ('listagg_overflow',)
+        raise InvalidKeyword(
+            keywords, f"listagg overflow takes 'error' or 'truncate', not {overflow!r}.")
+    return replace(
+        measure,
+        sep=sep,
+        order_by=_items(own.get('order_by')) or (measure.expr,),
+        overflow=overflow,
+    )
 
 
 def _grouping_sets(

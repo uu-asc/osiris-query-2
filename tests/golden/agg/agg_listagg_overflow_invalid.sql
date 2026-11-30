@@ -1,0 +1,2 @@
+-- KeywordError (keywords: listagg_overflow)
+-- listagg overflow takes 'error' or 'truncate', not 'cut'.
