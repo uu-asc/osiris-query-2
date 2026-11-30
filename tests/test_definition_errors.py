@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from query import aggspec
+from query.wrap import aggspec
 from query.definition import (
     Query,
     TemplateRaise,
@@ -154,7 +154,7 @@ class KeywordErrorTest(DefinitionErrorTest):
         self.assertTrue(err.message.startswith('Cannot process the `where` clause.'))
 
     def test_unexpected_error_has_no_keywords(self) -> None:
-        with mock.patch('query.compose.compose', side_effect=RuntimeError('boom')):
+        with mock.patch('query.wrap.compose.compose', side_effect=RuntimeError('boom')):
             err = self.keyword_error(n=5)
         self.assertEqual(err.keywords, ())
         self.assertEqual(err.message, 'RuntimeError: boom')

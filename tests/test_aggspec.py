@@ -1,7 +1,7 @@
 import unittest
 from typing import Any
 
-from query.aggspec import (
+from query.wrap.aggspec import (
     AggFunc,
     AggregationBuilder,
     ValidationError,

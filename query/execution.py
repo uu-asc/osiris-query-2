@@ -14,7 +14,7 @@ from sqlalchemy.exc import DBAPIError
 from query import definition, errors, utils
 from query.config import ConnectionSettings
 from query.definition import EXECUTION_KEYWORDS, SQL, Query
-from query.keywords import NAMES
+from query.wrap.keywords import NAMES
 from query.errors import (
     ConnectError,
     KeywordError,

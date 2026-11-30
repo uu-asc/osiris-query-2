@@ -13,7 +13,7 @@ import pandas as pd
 from query import execution
 from query.connections import connection
 from query.definition import SQL, Query, get_sql, get_raw_sql, get_params, find_query
-from query.aggspec import *
+from query.wrap.aggspec import *
 
 SETTINGS = connection.DuckdbSettings.from_config('csa')
 

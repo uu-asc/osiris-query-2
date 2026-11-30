@@ -20,9 +20,9 @@ from sqlparse.sql import Token, TokenList
 from sqlparse.tokens import CTE, DML
 
 from query import utils
-from query import aggspec
-from query import compose
-from query.keywords import TRIGGERS, WrapKeywords, docstring
+from query.wrap import aggspec
+from query.wrap import compose
+from query.wrap.keywords import TRIGGERS, WrapKeywords, docstring
 from query.config import CONFIG, get_paths_from_config
 from query import errors
 from query.errors import InvalidKeyword, KeywordError, QueryNotFound, TemplateError, TemplateRaise
@@ -532,7 +532,7 @@ def wrap_sql(
     **kwargs
 ) -> str:
     """
-    Wraps SQL query in stages that allow for ad hoc modifications of the query (such as: randomize order, fetch only first n rows, aggregate, etc.). The stages are composed by `query.compose`; their layout is in `definitions/utils/stage/`.
+    Wraps SQL query in stages that allow for ad hoc modifications of the query (such as: randomize order, fetch only first n rows, aggregate, etc.). The stages are composed by `query.wrap.compose`; their layout is in `definitions/utils/stage/`.
 
     Parameters:
     - sql (str): The input SQL query.

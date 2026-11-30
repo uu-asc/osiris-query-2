@@ -369,7 +369,7 @@ class TemplateRaise(Exception):
 
 class InvalidKeyword(Exception):
     """
-    Raised by the validation of the library keywords (`query.plan`).
+    Raised by the validation of the library keywords (`query.wrap.plan`).
     Internal: `Query.render` converts it to KeywordError.
 
     - keywords: The keywords involved, in the order they are named.

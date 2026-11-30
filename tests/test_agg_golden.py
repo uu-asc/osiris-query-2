@@ -1,5 +1,5 @@
 """
-Golden tests for the output of the wrap stages (`query.compose`).
+Golden tests for the output of the wrap stages (`query.wrap.compose`).
 
 Every case in CASES is rendered through `Query.from_text(...).render(**kwargs)`
 and compared with `tests/golden/agg/<case>.sql`. Rendering at this level (and
@@ -28,7 +28,8 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from unittest import mock
 
-from query import aggspec, definition
+from query import definition
+from query.wrap import aggspec
 from query.definition import Query
 from query.errors import KeywordError
 

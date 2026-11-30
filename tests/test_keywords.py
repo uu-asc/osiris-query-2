@@ -2,11 +2,11 @@ import unittest
 from dataclasses import fields
 from typing import Literal
 
-from query import keywords
-from query.dialect import ORACLE
+from query.wrap import keywords
+from query.wrap.dialect import ORACLE
 from query.errors import InvalidKeyword
-from query.keywords import AGG_ONLY, NAMES, TRIGGERS, WrapKeywords, docstring, type_text
-from query.plan import Measure
+from query.wrap.keywords import AGG_ONLY, NAMES, TRIGGERS, WrapKeywords, docstring, type_text
+from query.wrap.plan import Measure
 
 
 class WrapKeywordsTest(unittest.TestCase):
