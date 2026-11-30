@@ -13,3 +13,6 @@ order by
     {{ item | indent(4) }}{{ ',' if not loop.last }}
 {% endfor %}
 {% endif %}
+{% if limit %}
+{{ limit }}
+{% endif %}

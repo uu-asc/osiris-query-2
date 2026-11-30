@@ -6,9 +6,10 @@ with cte$ as (
 query$ as (
     select *
     from cte$
-    order by dbms_random.value
-    fetch first 10 rows only
 )
 
 select *
 from query$
+order by
+    dbms_random.value
+fetch first 10 rows only

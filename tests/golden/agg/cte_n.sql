@@ -6,8 +6,8 @@ with cte$ as (
 query$ as (
     select *
     from cte$
-    fetch first 10 rows only
 )
 
 select *
 from query$
+fetch first 10 rows only

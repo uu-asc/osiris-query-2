@@ -8,7 +8,6 @@ query$ as (
     from cte$
     where
         faculteit is not null
-    fetch first 10 rows only
 ),
 
 agg$ as (
@@ -27,3 +26,4 @@ select
 from agg$
 order by
     agg$.faculteit
+fetch first 10 rows only

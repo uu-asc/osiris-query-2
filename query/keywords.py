@@ -41,12 +41,20 @@ Value = str | dict[str, Any] | AggregationBuilder
 class WrapKeywords:
     # region cte
     select: str | list[str] | dict[str, str | None] | None = _kw(
-        'CTE', 'Select only specified columns.', trigger=True)
+        'CTE', 'Select only specified columns. Not when aggregating.', trigger=True)
     where: str | list[str] | None = _kw(
         'CTE', 'Select only rows that meet where criteria.', trigger=True)
-    order_by: str | list[str] | None = _kw('CTE', 'Order by.', trigger=True)
-    n: int | None = _kw('CTE', 'Fetch only first n records.', trigger=True)
-    random: bool = _kw('CTE', 'Randomize order of rows.', default=False, trigger=True)
+    order_by: str | list[str] | None = _kw(
+        'CTE',
+        'Order of the result.\n'
+        'When aggregating: group columns (total rows sort last) or measure\n'
+        'names, not aggregate expressions; followed by the default order.\n'
+        'Cannot be combined with `random`.',
+        trigger=True)
+    n: int | None = _kw('CTE', 'Fetch only the first n rows of the result.', trigger=True)
+    random: bool = _kw(
+        'CTE', 'Random order of the result. Cannot be combined with `order_by`.',
+        default=False, trigger=True)
     cte: str | None = _kw(
         'CTE',
         'Select from this CTE of the query instead of from the query itself.',

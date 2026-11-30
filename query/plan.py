@@ -4,9 +4,10 @@ validation and derived structures (not-null conditions, grouping sets). The
 result is a `Plan`: finished data without SQL fragments of a dialect; those
 come from `query.dialect` when the stages are rendered.
 
-Known bugs are reproduced on purpose until their fix (numbers as in the design
-spec "agg revisit"): 5, 11.
+Known bug reproduced on purpose until its fix (number as in the design spec
+"agg revisit"): 11.
 """
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -15,6 +16,10 @@ from query.errors import InvalidKeyword
 
 if TYPE_CHECKING:
     from query.keywords import WrapKeywords
+
+
+# Name of the aggregation stage; the final select sorts on its columns.
+AGG_STAGE = 'agg$'
 
 
 @dataclass(frozen=True)
@@ -31,7 +36,6 @@ class Agg:
     measures: tuple[Measure, ...]
     grouping_sets: tuple[tuple[str, ...], ...] | None   # None: plain group by or cube
     cube: bool
-    order_by: tuple[str, ...]       # the default order of the result: columns of agg$
     having: tuple[str, ...]
     not_null: tuple[str, ...]       # conditions on `columns`; empty with keep_na
     labelled: bool                  # label NA and totals in the final select
@@ -43,19 +47,33 @@ class Agg:
 class Plan:
     source: str                     # what the filter stage selects from
     where: tuple[str, ...]          # includes the agg's not-null conditions
-    random: bool
-    n: int | None
-    select: tuple[str, ...]         # without agg only (bug 5)
-    order_by: tuple[str, ...]       # without agg only (bug 5)
+    random: bool                    # random order of the result
+    n: int | None                   # row limit on the result
+    select: tuple[str, ...]         # without agg only
+    order_by: tuple[str, ...]       # order of the result; with agg incl. the default order
     agg: Agg | None
 
 
 def build_plan(kw: 'WrapKeywords') -> Plan:
+    """
+    Raises:
+    - InvalidKeyword: A keyword is invalid, or keywords that exclude each
+      other are combined.
+    """
     source = 'cte$' if kw.cte is None else kw.cte
+    if kw.random and kw.order_by:
+        raise InvalidKeyword(('random', 'order_by'), '`random` and `order_by` cannot be combined.')
     if kw.aggfunc or kw.values:
+        if kw.select:
+            raise InvalidKeyword(
+                ('select',),
+                '`select` cannot be used when aggregating: the result has the group '
+                'columns and the measures.')
         agg = _agg(kw)
         where = _where(kw.where, extra=agg.not_null)
-        select = order_by = ()                  # ignored when aggregating (bug 5)
+        select = ()
+        order_by = () if kw.random else _agg_order_by(
+            _order_by(kw.order_by), agg.columns, bool(kw.totals))
     else:
         agg = None
         where = _where(kw.where)
@@ -127,7 +145,6 @@ def _agg(kw: 'WrapKeywords') -> Agg:
         ),
         grouping_sets=None if cube else _grouping_sets(columns, totals, kw.grouping_sets),
         cube=cube,
-        order_by=_agg_order_by(columns, totals),
         having=_items(kw.having),
         not_null=() if kw.keep_na else tuple(f'{col} is not null' for col in columns),
         labelled=bool(totals or kw.keep_na),
@@ -229,12 +246,41 @@ def _grouping_sets(
     return tuple(columns[:i] for i in range(len(columns), -1, -1))
 
 
-def _agg_order_by(columns: tuple[str, ...], totals: bool) -> tuple[str, ...]:
+# An order item that is a bare name, optionally with a direction.
+_BARE_NAME = re.compile(r'(\w+)(\s+(?:asc|desc))?', re.I)
+
+
+def _agg_order_by(
+    order_by: tuple[str, ...],
+    columns: tuple[str, ...],
+    totals: bool,
+) -> tuple[str, ...]:
     """
-    Default order of the result, as columns of agg$: the typed group columns
-    (not the labelled ones of the final select), with totals each preceded by
+    Order of the aggregated result: the items of `order_by`, then the default
+    order. Both sort on the columns of the agg stage, not on the labelled text
+    columns of the final select (to which an unqualified name would refer):
+    a bare group column (optionally asc/desc) becomes its grouping flag plus
+    the typed column, so total rows come last. Other items (measures,
+    expressions) are kept as given.
+    """
+    lookup = {col.lower(): col for col in columns}
+    items: list[str] = []
+    for item in order_by:
+        m = _BARE_NAME.fullmatch(item.strip())
+        if m and m[1].lower() in lookup:
+            col = lookup[m[1].lower()]
+            items += [f'{AGG_STAGE}.{col}$group', f'{AGG_STAGE}.{col}{m[2] or ""}']
+        else:
+            items.append(item)
+    return (*items, *_default_order(columns, totals))
+
+
+def _default_order(columns: tuple[str, ...], totals: bool) -> tuple[str, ...]:
+    """
+    The group columns of the agg stage, typed; with totals each preceded by
     its grouping flag (`col$group`, total rows last).
     """
     if not totals:
-        return columns
-    return tuple(item for col in columns for item in (f'{col}$group', col))
+        return tuple(f'{AGG_STAGE}.{col}' for col in columns)
+    return tuple(
+        f'{AGG_STAGE}.{item}' for col in columns for item in (f'{col}$group', col))

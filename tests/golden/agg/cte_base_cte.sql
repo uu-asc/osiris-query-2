@@ -14,8 +14,8 @@ query$ as (
     from cte$
     where
         status = 'actief'
-    fetch first 10 rows only
 )
 
 select *
 from query$
+fetch first 10 rows only

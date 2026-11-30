@@ -3,6 +3,7 @@ from dataclasses import fields
 
 from query import keywords
 from query.dialect import ORACLE
+from query.errors import InvalidKeyword
 from query.keywords import AGG_KEYWORDS, NAMES, UTIL_KEYWORDS, WrapKeywords, docstring, type_text
 from query.plan import Measure
 
@@ -54,7 +55,7 @@ class PlanTest(unittest.TestCase):
         plan = WrapKeywords(aggfunc='count', columns='a', totals=True).normalise()
         self.assertEqual(plan.where, ('a is not null',))
         self.assertEqual(plan.agg.grouping_sets, (('a',), ()))
-        self.assertEqual(plan.agg.order_by, ('a$group', 'a'))
+        self.assertEqual(plan.order_by, ('agg$.a$group', 'agg$.a'))
 
     def test_cube(self) -> None:
         agg = WrapKeywords(aggfunc='count', columns=['a', 'b'], totals=True, cube_totals=True).normalise().agg
@@ -72,6 +73,38 @@ class DialectTest(unittest.TestCase):
         self.assertEqual(ORACLE.random_order(), 'dbms_random.value')
         self.assertEqual(ORACLE.limit(10), 'fetch first 10 rows only')
         self.assertEqual(ORACLE.to_text('a'), 'to_char(a)')
+
+
+
+class AggOrderByTest(unittest.TestCase):
+    def order(self, **kwargs) -> tuple[str, ...]:
+        return WrapKeywords(aggfunc='count', **kwargs).normalise().order_by
+
+    def test_bare_group_column_becomes_flag_and_typed_column(self) -> None:
+        self.assertEqual(
+            self.order(columns=['a', 'b'], totals=True, order_by='B desc'),
+            ('agg$.b$group', 'agg$.b desc', 'agg$.a$group', 'agg$.a', 'agg$.b$group', 'agg$.b'))
+
+    def test_other_items_unchanged(self) -> None:
+        self.assertEqual(
+            self.order(columns='a', order_by=['count desc', 'a nulls first']),
+            ('count desc', 'a nulls first', 'agg$.a'))
+
+    def test_random_drops_the_order(self) -> None:
+        self.assertEqual(self.order(columns='a', random=True), ())
+
+
+class ExclusionTest(unittest.TestCase):
+    def test_random_and_order_by(self) -> None:
+        for kwargs in ({}, {'aggfunc': 'count'}):
+            with self.subTest(**kwargs), self.assertRaises(InvalidKeyword) as cm:
+                WrapKeywords(random=True, order_by='a', **kwargs).normalise()
+            self.assertEqual(cm.exception.keywords, ('random', 'order_by'))
+
+    def test_select_when_aggregating(self) -> None:
+        with self.assertRaises(InvalidKeyword) as cm:
+            WrapKeywords(aggfunc='count', select='a').normalise()
+        self.assertEqual(cm.exception.keywords, ('select',))
 
 
 if __name__ == '__main__':

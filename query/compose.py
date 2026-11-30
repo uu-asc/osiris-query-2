@@ -32,6 +32,7 @@ from jinja2 import Environment
 
 from query.dialect import ORACLE, Oracle
 from query.keywords import WrapKeywords
+from query.plan import AGG_STAGE
 
 
 INDENT = '    '
@@ -56,19 +57,19 @@ def compose(
     plan = kw.normalise()
     stages = [
         ('cte$', main_statement),
-        ('query$', _render(
-            env, 'filter',
-            source=plan.source,
-            where=plan.where,
-            random_order=dialect.random_order() if plan.random else None,
-            limit=dialect.limit(plan.n) if plan.n else None,
-        )),
+        ('query$', _render(env, 'filter', source=plan.source, where=plan.where)),
     ]
+    # order and limit apply to the result: in the final select
+    order_by = [dialect.random_order()] if plan.random else list(plan.order_by)
+    limit = dialect.limit(plan.n) if plan.n else None
     agg = plan.agg
     if agg is None:
-        final = _render(env, 'select', source='query$', select=plan.select, order_by=plan.order_by)
+        final = _render(
+            env, 'select',
+            source='query$', select=plan.select, order_by=order_by, limit=limit,
+        )
     else:
-        stages.append(('agg$', _render(
+        stages.append((AGG_STAGE, _render(
             env, 'agg',
             source='query$',
             agg=agg,
@@ -76,10 +77,12 @@ def compose(
         )))
         final = _render(
             env, 'agg_select',
-            source='agg$',
+            source=AGG_STAGE,
             agg=agg,
             columns=[(column, dialect.to_text(column)) for column in agg.columns],
             names=[m.name or '' for m in agg.measures],
+            order_by=order_by,
+            limit=limit,
         )
     return assemble(body, has_cte, stages, final)
 

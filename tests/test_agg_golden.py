@@ -122,7 +122,7 @@ case('cte_order_by_list', PLAIN, order_by=['faculteit', 'opleiding desc'])
 case('cte_n', PLAIN, n=10)
 case('cte_random', PLAIN, random=True)
 case('cte_random_n', PLAIN, random=True, n=10)
-case('cte_all', PLAIN,
+case('cte_all', PLAIN,                         # bug 16 (fixed): n after the order
      select=['faculteit', 'opleiding'],
      where=["status = 'actief'", 'bedrag > 0'],
      order_by=['faculteit', 'opleiding desc'],
@@ -269,6 +269,11 @@ case('real_2', REAL_2,
          (),
      ])
 
+# order, sample and limit of the aggregated result
+case('agg_order_by_totals', PLAIN,               # bare group column: flag + typed column
+     aggfunc='count', columns=['faculteit', 'opleiding'], totals=True,
+     order_by=['opleiding desc', 'count desc'], n=20)
+
 # known bugs: wrong output until fixed, fixed output after
 case('bug01_where_mutated', PLAIN,             # fixed: second render equals the first
      twice=True, aggfunc='count', columns=['faculteit', 'opleiding'], where=["status = 'actief'"])
@@ -278,14 +283,14 @@ case('bug03_distinct_without_values', PLAIN,   # ignored: count(*)
      aggfunc='count', distinct=True, columns=['faculteit'])
 case('bug03_distinct_outside_agg', PLAIN,      # ignored: no `select distinct`
      where="status = 'actief'", distinct=True)
-case('bug04_n_before_aggregation', PLAIN,      # n rows aggregated, not n result rows
+case('bug04_n_before_aggregation', PLAIN,      # fixed: n result rows
      aggfunc='count', columns=['faculteit'], n=10)
-case('bug04_random_before_aggregation', PLAIN,
+case('bug04_random_before_aggregation', PLAIN, # fixed: n random result rows
      aggfunc='count', columns=['faculteit'], random=True, n=10)
-case('bug05_select_ignored', PLAIN,
+case('bug05_select_ignored', PLAIN,            # fixed: error
      aggfunc='count', columns=['faculteit'], select=['faculteit'])
-case('bug05_order_by_ignored', PLAIN,
-     aggfunc='count', columns=['faculteit'], order_by='count(*) desc')
+case('bug05_order_by_ignored', PLAIN,          # fixed: measure first, then the default
+     aggfunc='count', columns=['faculteit'], order_by='count desc')
 case('bug07_grouping_sets_string', PLAIN,      # fixed: one set (faculteit)
      aggfunc='count', columns=['faculteit', 'opleiding'], totals=True, grouping_sets='faculteit')
 case('bug08_columns_only', PLAIN, columns=['faculteit'])                 # not wrapped
@@ -296,7 +301,7 @@ case('bug11_grouping_sets_without_totals', PLAIN,        # ignored: plain group 
      aggfunc='count', columns=['faculteit', 'opleiding'], grouping_sets=[('faculteit',), ()])
 case('bug11_cube_totals_without_totals', PLAIN,          # same for cube_totals
      aggfunc='count', columns=['faculteit', 'opleiding'], cube_totals=True)
-case('bug12_random_and_order_by', PLAIN, random=True, order_by='faculteit')   # order_by wins
+case('bug12_random_and_order_by', PLAIN, random=True, order_by='faculteit')   # fixed: error
 # fixed: a single mapping or builder as `values`, without call-level
 # `aggfunc`, was rejected ("any item in `values` is string"); now rendered.
 case('bug14_values_mapping', PLAIN,

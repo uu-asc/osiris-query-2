@@ -6,8 +6,9 @@ with cte$ as (
 query$ as (
     select *
     from cte$
-    order by dbms_random.value
 )
 
 select *
 from query$
+order by
+    dbms_random.value

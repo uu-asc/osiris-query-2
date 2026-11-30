@@ -8,8 +8,6 @@ query$ as (
     from cte$
     where
         faculteit is not null
-    order by dbms_random.value
-    fetch first 10 rows only
 ),
 
 agg$ as (
@@ -27,4 +25,5 @@ select
     count
 from agg$
 order by
-    agg$.faculteit
+    dbms_random.value
+fetch first 10 rows only

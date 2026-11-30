@@ -25,4 +25,5 @@ select
     count
 from agg$
 order by
+    count desc,
     agg$.faculteit

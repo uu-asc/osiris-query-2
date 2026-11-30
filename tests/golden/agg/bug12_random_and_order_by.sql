@@ -1,15 +1,2 @@
-with cte$ as (
-    select faculteit, opleiding, vt_dt, status, studentnummer, bedrag
-    from studenten
-),
-
-query$ as (
-    select *
-    from cte$
-    order by dbms_random.value
-)
-
-select *
-from query$
-order by
-    faculteit
+-- KeywordError (keywords: random, order_by)
+-- `random` and `order_by` cannot be combined.

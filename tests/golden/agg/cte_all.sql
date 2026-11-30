@@ -9,7 +9,6 @@ query$ as (
     where
         status = 'actief'
         and bedrag > 0
-    fetch first 5 rows only
 )
 
 select
@@ -19,3 +18,4 @@ from query$
 order by
     faculteit,
     opleiding desc
+fetch first 5 rows only

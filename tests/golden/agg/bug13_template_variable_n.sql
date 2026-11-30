@@ -7,8 +7,8 @@ with cte$ as (
 query$ as (
     select *
     from cte$
-    fetch first 5 rows only
 )
 
 select *
 from query$
+fetch first 5 rows only
