@@ -22,6 +22,7 @@ from sqlparse.tokens import CTE, DML
 from query import utils
 from query import aggspec
 from query import compose
+from query.keywords import AGG_KEYWORDS, UTIL_KEYWORDS, WrapKeywords, docstring
 from query.config import CONFIG, get_paths_from_config
 from query import errors
 from query.errors import KeywordError, QueryNotFound, TemplateError, TemplateRaise
@@ -70,31 +71,10 @@ def get_environment(
 ENV: Environment = get_environment()
 
 
-UTIL_KEYWORDS: list[str] = [
-    'select',
-    'where',
-    'order_by',
-    'n',
-    'random',
-    'cte',
-    'aggfunc',
-    'values',
-]
-# Keywords used by the aggregation templates (utils/agg.sql). Together with
-# UTIL_KEYWORDS: every keyword the library templates consume. Kept explicit;
-# a test checks the templates against both lists.
-AGG_KEYWORDS: list[str] = [
-    'distinct',
-    'columns',
-    'having',
-    'label_val',
-    'keep_na',
-    'label_na',
-    'totals',
-    'grouping_sets',
-    'cube_totals',
-    'label_totals',
-]
+# UTIL_KEYWORDS (passing one makes Query.render wrap the query) and
+# AGG_KEYWORDS (the other wrap keywords) are derived from `WrapKeywords`;
+# together they are all of its fields.
+
 # Keywords execute_query consumes before the template sees them: its own
 # keyword parameters and get_sql's options. A template variable with one of
 # these names gets no value through execute_query (it warns). Kept explicit;
@@ -106,54 +86,7 @@ EXECUTION_KEYWORDS: frozenset[str] = frozenset({
 })
 # Defaults for the aggregation keywords, from config; applied by Query.render.
 AGG_DEFAULTS: dict[str, Any] = CONFIG['defaults']['aggregation']
-DOCSTRING: str = f"""
-    Optional keywords:
-
-    CTE
-    - select (str|list[str]|dict[str, str]): Select only specified columns.
-    - where (str|list[str]): Select only rows that meet where criteria.
-    - order_by (str|list[str]): Order by.
-    - n (int): Fetch only first n records.
-    - random (bool): Randomize order of rows.
-
-    AGG
-    - aggfunc (str): Aggregation function to use.
-    - distinct (bool):
-        Whether to count only distinct rows/values. Default False.
-    - columns (list[str]): Group by on columns. Optional.
-    - values (str | list[str] | dict[str, str] | list[dict[str,str]]):
-        Values to aggregate. Optional.
-        Only works if group by is used within the aggregation.
-
-        Can take:
-        * string,
-        * mapping,
-        * list of strings,
-        * list of mappings
-
-        Mapping can have the following attributes:
-        * aggfunc: aggregation function to apply
-        * column: column to aggregate
-        * case: case statement to aggregate
-        * name: name for resulting aggregated column
-    - label_val (str):
-        What label to use for the aggregation result.
-        Only relevant when not grouping.
-        By default uses `aggfunc`.
-    - keep_na (bool):
-        Whether to include null/NA values when aggregating.
-        When True, group columns will be coalesced using `label_na`.
-        Default False.
-    - label_na (str): Label for null/NA values. Default '{CONFIG['defaults']['aggregation']['label_na']}'.
-    - totals (bool): Add totals. Default False.
-        When True, uses hierarchical totals by default.
-    - grouping_sets (str | list[str]):
-        Custom grouping sets for totals. Overrides default hierarchical behavior.
-    - cube_totals (bool):
-        Use cube() for all possible combinations of totals.
-        Cannot be used with grouping_sets. Default False.
-    - label_totals (str): What label to use for total rows. Default '{CONFIG['defaults']['aggregation']['label_totals']}'.
-"""
+DOCSTRING: str = docstring(AGG_DEFAULTS)
 
 
 # region query
@@ -584,7 +517,7 @@ def wrap_sql(
     Parameters:
     - sql (str): The input SQL query.
     - env (Environment|None): The Jinja2 environment. Use default if None.
-    - **kwargs: Keywords for the stages (`UTIL_KEYWORDS`, `AGG_KEYWORDS`); others are ignored.
+    - **kwargs: The keywords of `WrapKeywords`; other names are ignored.
 
     Returns:
     str: The wrapped SQL query.
@@ -595,10 +528,10 @@ def wrap_sql(
 
     return compose.compose(
         ENV if env is None else env,
+        WrapKeywords.from_kwargs(kwargs),
         body=body,
         has_cte=has_cte,
         main_statement=main_statement,
-        **kwargs
     )
 
 

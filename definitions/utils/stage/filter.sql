@@ -6,9 +6,9 @@ where
     {{ 'and ' if not loop.first }}{{ condition }}
 {% endfor %}
 {% endif %}
-{% if random %}
-order by dbms_random.value
+{% if random_order %}
+order by {{ random_order }}
 {% endif %}
-{% if n %}
-fetch first {{ n }} rows only
+{% if limit %}
+{{ limit }}
 {% endif %}

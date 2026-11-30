@@ -1,8 +1,8 @@
 select
-{% for column in agg.columns %}
+{% for column, text in columns %}
 {% if agg.labelled %}
     case
-        when {{ column }} is not null then to_char({{ column }})
+        when {{ column }} is not null then {{ text }}
         when {{ column }}$group = 0 then '{{ agg.label_na }}'
         else '{{ agg.label_totals }}'
     end {{ column }},
@@ -10,7 +10,7 @@ select
     {{ column }},
 {% endif %}
 {% endfor %}
-{% for measure in agg.measures %}
-    {{ measure.name or '' }}{{ ',' if not loop.last }}
+{% for name in names %}
+    {{ name }}{{ ',' if not loop.last }}
 {% endfor %}
 from {{ source }}

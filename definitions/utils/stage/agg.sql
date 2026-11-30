@@ -3,15 +3,25 @@ select
     {{ column }},
     grouping({{ column }}) {{ column }}$group,
 {% endfor %}
-{% for measure in agg.measures %}
-    {{ measure.sql }}{{ ',' if not loop.last }}
+{% for measure in measures %}
+    {{ measure }}{{ ',' if not loop.last }}
 {% endfor %}
 from {{ source }}
 {% if agg.columns %}
 group by
-{% for item in agg.group_by %}
-    {{ item | indent(4) }}{{ ',' if not loop.last }}
+{% if agg.cube %}
+    cube({{ agg.columns | join(', ') }})
+{% elif agg.grouping_sets is not none %}
+    grouping sets (
+{% for grouping_set in agg.grouping_sets %}
+        ({{ grouping_set | join(', ') }}){{ ',' if not loop.last }}
 {% endfor %}
+    )
+{% else %}
+{% for column in agg.columns %}
+    {{ column }}{{ ',' if not loop.last }}
+{% endfor %}
+{% endif %}
 {% endif %}
 {% if agg.having %}
 having

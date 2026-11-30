@@ -9,12 +9,10 @@ from unittest import mock
 
 import pandas as pd
 
-from query import compose, definition, errors, execution
+from query import definition, errors, execution
 from query.connections.connection import module_getattr
 from query.definition import (
-    AGG_KEYWORDS,
     EXECUTION_KEYWORDS,
-    UTIL_KEYWORDS,
     get_environment,
     get_sql,
 )
@@ -286,14 +284,6 @@ class ModuleGetattrTest(unittest.TestCase):
 
 
 class KeywordListsTest(unittest.TestCase):
-    def test_compose_reads_exactly_the_listed_keywords(self) -> None:
-        parameters = inspect.signature(compose.compose).parameters.values()
-        keywords = {
-            p.name for p in parameters
-            if p.kind is p.KEYWORD_ONLY and p.name not in {'body', 'has_cte', 'main_statement'}
-        }
-        self.assertEqual(keywords, set(UTIL_KEYWORDS) | set(AGG_KEYWORDS))
-
     def test_execution_keywords_match_signatures(self) -> None:
         def keyword_only(f) -> set[str]:
             return {
