@@ -1,10 +1,10 @@
 {% if select %}
-select
+select{{ ' distinct' if distinct }}
 {% for item in select %}
     {{ item | indent(4) }}{{ ',' if not loop.last }}
 {% endfor %}
 {% else %}
-select *
+select{{ ' distinct' if distinct }} *
 {% endif %}
 from {{ source }}
 {% if order_by %}

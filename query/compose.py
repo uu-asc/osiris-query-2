@@ -66,7 +66,8 @@ def compose(
     if agg is None:
         final = _render(
             env, 'select',
-            source='query$', select=plan.select, order_by=order_by, limit=limit,
+            source='query$', select=plan.select, distinct=plan.distinct,
+            order_by=order_by, limit=limit,
         )
     else:
         stages.append((AGG_STAGE, _render(

@@ -160,6 +160,15 @@ class KeywordErrorTest(DefinitionErrorTest):
         self.assertEqual(err.message, 'RuntimeError: boom')
         self.assertNotIn('keyword', str(err).split('\n', 1)[1])
 
+    def test_passed_keyword_that_is_a_template_variable(self) -> None:
+        with self.assertRaises(KeywordError) as cm:
+            Query.from_text('select a from t {% if n %}where rownum <= {{ n }}{% endif %}').render(n=5)
+        self.assertEqual(cm.exception.keywords, ('n',))
+
+    def test_template_variable_with_keyword_name_not_passed(self) -> None:
+        sql = Query.from_text('select a from t {% if n %}where rownum <= {{ n }}{% endif %}').render()
+        self.assertEqual(sql.text, 'select a from t ')
+
     def test_str_names_the_keywords(self) -> None:
         one = self.keyword_error(where=5)
         two = self.keyword_error(aggfunc='count', columns='a', totals=True,

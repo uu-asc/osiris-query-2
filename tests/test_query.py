@@ -96,8 +96,10 @@ class RenderTest(QueryTest):
         self.assertEqual(sql.params, {})
 
     def test_passed_value_overrides_default(self) -> None:
+        # a shared setting: reaches the template, doesn't wrap the query
         sql = Query.from_name('labels', env=self.env).render(label_na='-')
         self.assertIn("'-' as na", sql.text)
+        self.assertNotIn('cte$', sql.text)
         self.assertEqual(sql.params, {'label_na': '-'})
 
 

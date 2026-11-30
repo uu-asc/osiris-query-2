@@ -2,7 +2,6 @@ import inspect
 import sqlite3
 import tempfile
 import unittest
-import warnings
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -13,10 +12,12 @@ from query import definition, errors, execution
 from query.connections.connection import module_getattr
 from query.definition import (
     EXECUTION_KEYWORDS,
+    SQL,
+    Query,
     get_environment,
     get_sql,
 )
-from query.errors import ConnectError, QueryError, QueryNotFound, TemplateError
+from query.errors import ConnectError, KeywordError, QueryError, QueryNotFound, TemplateError
 from query.execution import DriverError
 from tests.fake_sqlite import FakeSettings, rows
 
@@ -239,31 +240,40 @@ class ResultTest(ExecutionTest):
 class IndexColTest(ExecutionTest):
     QUERY = 'select 1 as a, 2 as b\n'
 
+    def agg_sql(self) -> SQL:
+        """
+        The SQL of an aggregating call with `columns=['a']`, as far as
+        execute_query looks at it (its params). Not rendered: the fake
+        database has no grouping().
+        """
+        query = Query.from_text(self.QUERY, env=self.env)
+        return SQL(self.QUERY, query=query, params={'aggfunc': 'count', 'columns': ['a']})
+
     def test_from_columns_keyword(self) -> None:
-        df = self.run_query(self.QUERY, columns=['a'], squeeze=False)
+        df = self.run_query(self.agg_sql(), squeeze=False)
         self.assertEqual(df.index.names, ['a'])
 
-    def test_from_sql_passed_in(self) -> None:
-        sql = get_sql(self.QUERY, env=self.env, columns=['a'])
-        self.assertEqual(self.run_query(sql, squeeze=False).index.names, ['a'])
-
     def test_false_means_none(self) -> None:
-        df = self.run_query(self.QUERY, columns=['a'], index_col=False, squeeze=False)
+        df = self.run_query(self.agg_sql(), index_col=False, squeeze=False)
         self.assertEqual(list(df.columns), ['a', 'b'])
 
+    def test_columns_without_aggregation_raises(self) -> None:
+        with self.assertRaises(KeywordError) as cm:
+            self.run_query(self.QUERY, columns=['a'])
+        self.assertEqual(cm.exception.keywords, ('columns', 'aggfunc', 'values'))
 
-class ClashWarningTest(ExecutionTest):
-    def test_warns_for_execution_keyword_in_template(self) -> None:
+
+class ClashTest(ExecutionTest):
+    def test_execution_keyword_in_template_raises(self) -> None:
         query = '{% if dtype %}-- {{ dtype }}{% endif %}\nselect 1 as x'
-        with self.assertWarnsRegex(UserWarning, r"<inline>: template uses \['dtype'\]") as cm:
+        with self.assertRaises(KeywordError) as cm:
             self.run_query(query)
-        self.assertEqual(cm.filename, __file__)              # the caller, not the library
+        self.assertEqual(cm.exception.keywords, ('dtype',))
+        self.assertIn("template uses ['dtype']", cm.exception.message)
+        self.assertIs(errors.last_error('fake'), cm.exception)
 
-    def test_no_warning_without_clash(self) -> None:
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter('always')
-            self.run_query(rows(2))
-        self.assertEqual(caught, [])
+    def test_no_error_without_clash(self) -> None:
+        self.assertEqual(len(self.run_query(rows(2), squeeze=False)), 2)
 
 
 class ModuleGetattrTest(unittest.TestCase):

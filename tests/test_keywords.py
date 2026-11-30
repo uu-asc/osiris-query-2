@@ -4,7 +4,7 @@ from dataclasses import fields
 from query import keywords
 from query.dialect import ORACLE
 from query.errors import InvalidKeyword
-from query.keywords import AGG_KEYWORDS, NAMES, UTIL_KEYWORDS, WrapKeywords, docstring, type_text
+from query.keywords import AGG_ONLY, NAMES, TRIGGERS, WrapKeywords, docstring, type_text
 from query.plan import Measure
 
 
@@ -19,16 +19,13 @@ class WrapKeywordsTest(unittest.TestCase):
                 self.assertIn(f.metadata['section'], {'CTE', 'AGG'})
                 self.assertTrue(f.metadata['doc'])
 
-    def test_lists_partition_the_fields(self) -> None:
-        self.assertEqual(set(UTIL_KEYWORDS) | set(AGG_KEYWORDS), set(NAMES))
-        self.assertEqual(set(UTIL_KEYWORDS) & set(AGG_KEYWORDS), set())
+    def test_shared_settings_are_the_labels(self) -> None:
+        self.assertEqual(set(NAMES) - set(TRIGGERS), {'label_na', 'label_totals', 'label_val'})
 
-    def test_wrap_triggers_as_before_bug_8(self) -> None:
-        # pinned until the fix of bug 8, which makes every keyword a trigger
+    def test_agg_only(self) -> None:
         self.assertEqual(
-            UTIL_KEYWORDS,
-            ['select', 'where', 'order_by', 'n', 'random', 'cte', 'aggfunc', 'values'],
-        )
+            set(AGG_ONLY),
+            {'columns', 'having', 'keep_na', 'totals', 'grouping_sets', 'cube_totals'})
 
     def test_docstring_lists_every_keyword(self) -> None:
         text = docstring()
@@ -95,6 +92,27 @@ class AggOrderByTest(unittest.TestCase):
 
 
 class ExclusionTest(unittest.TestCase):
+    def test_agg_keywords_without_aggregation(self) -> None:
+        values = {'columns': 'a', 'totals': True, 'having': 'x > 1',
+                  'grouping_sets': ['a'], 'cube_totals': True, 'keep_na': True}
+        for kwargs in ({name: values[name]} for name in AGG_ONLY):
+            with self.subTest(**kwargs), self.assertRaises(InvalidKeyword) as cm:
+                WrapKeywords(**kwargs).normalise()
+            self.assertEqual(cm.exception.keywords, (*kwargs, 'aggfunc', 'values'))
+
+    def test_labels_without_aggregation_are_fine(self) -> None:
+        plan = WrapKeywords(label_na='x', label_totals='y', label_val='z', n=1).normalise()
+        self.assertIsNone(plan.agg)
+
+    def test_distinct_when_aggregating_needs_values(self) -> None:
+        with self.assertRaises(InvalidKeyword) as cm:
+            WrapKeywords(aggfunc='count', distinct=True).normalise()
+        self.assertEqual(cm.exception.keywords, ('distinct', 'values'))
+
+    def test_distinct_without_aggregation(self) -> None:
+        self.assertTrue(WrapKeywords(distinct=True).normalise().distinct)
+        self.assertFalse(WrapKeywords(aggfunc='count', values='a', distinct=True).normalise().distinct)
+
     def test_random_and_order_by(self) -> None:
         for kwargs in ({}, {'aggfunc': 'count'}):
             with self.subTest(**kwargs), self.assertRaises(InvalidKeyword) as cm:

@@ -22,7 +22,7 @@ from sqlparse.tokens import CTE, DML
 from query import utils
 from query import aggspec
 from query import compose
-from query.keywords import AGG_KEYWORDS, UTIL_KEYWORDS, WrapKeywords, docstring
+from query.keywords import TRIGGERS, WrapKeywords, docstring
 from query.config import CONFIG, get_paths_from_config
 from query import errors
 from query.errors import InvalidKeyword, KeywordError, QueryNotFound, TemplateError, TemplateRaise
@@ -71,13 +71,9 @@ def get_environment(
 ENV: Environment = get_environment()
 
 
-# UTIL_KEYWORDS (passing one makes Query.render wrap the query) and
-# AGG_KEYWORDS (the other wrap keywords) are derived from `WrapKeywords`;
-# together they are all of its fields.
-
 # Keywords execute_query consumes before the template sees them: its own
 # keyword parameters and get_sql's options. A template variable with one of
-# these names gets no value through execute_query (it warns). Kept explicit;
+# these names gets no value through execute_query (it raises). Kept explicit;
 # a test checks it against both signatures.
 EXECUTION_KEYWORDS: frozenset[str] = frozenset({
     'env', 'parse_dates', 'index_col', 'dtype', 'dtype_backend', 'squeeze',
@@ -154,14 +150,16 @@ class Query:
 
         Raises:
         - TemplateError: Rendering the query (or a file it includes) failed.
-        - KeywordError: Library keywords (where, values, ...) are invalid.
+        - KeywordError: Library keywords (where, values, ...) are invalid,
+          or a passed library keyword is also a variable of the query.
         """
+        _check_keyword_clash(self, params)
         context = AGG_DEFAULTS | params
         try:
             rendered = self.env.from_string(self.text).render(**context)
         except Exception as e:
             raise _template_error(e, self) from e
-        if any(kwd in params for kwd in UTIL_KEYWORDS):
+        if any(name in params for name in TRIGGERS):
             try:
                 rendered = wrap_sql(rendered, env=self.env, **context)
             except Exception as e:
@@ -456,6 +454,26 @@ def _template_error(e: Exception, query: Query) -> TemplateError:
         query.name, template=name, message=message,
         source=source, lineno=lineno, path=str(Path(filename).resolve()),
     )
+
+
+def _check_keyword_clash(query: Query, params: dict[str, Any]) -> None:
+    """
+    A passed wrap keyword that is also a variable of the query would reach
+    both the template and the wrapper. Only names passed in `params` count:
+    a template may use such a name as an optional variable that is never
+    passed. Shared settings (the labels) are meant for both. The analysis
+    doesn't follow `{% include %}`.
+    """
+    passed = set(params) & set(TRIGGERS)
+    if not passed:
+        return
+    clash = sorted(passed & query.params())
+    if clash:
+        names = ', '.join(f'`{name}`' for name in clash)
+        raise KeywordError(
+            query.name, keywords=tuple(clash),
+            message=f'{names}: both a variable of the query and a library keyword. '
+                    'Rename the variable in the query.')
 
 
 def _keyword_error(e: Exception, query: Query) -> KeywordError:

@@ -1,7 +1,5 @@
-import os
 import threading
 import time
-import warnings
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import StrEnum
@@ -15,7 +13,8 @@ from sqlalchemy.exc import DBAPIError
 
 from query import definition, errors, utils
 from query.config import ConnectionSettings
-from query.definition import AGG_KEYWORDS, EXECUTION_KEYWORDS, SQL, UTIL_KEYWORDS, Query
+from query.definition import EXECUTION_KEYWORDS, SQL, Query
+from query.keywords import NAMES
 from query.errors import (
     ConnectError,
     KeywordError,
@@ -80,7 +79,8 @@ def execute_query(
     - **kwargs:
         Additional keyword arguments passed to the query definition. A
         template variable with the name of one of this function's keywords
-        (definition.EXECUTION_KEYWORDS) gets no value; this gives a warning.
+        (definition.EXECUTION_KEYWORDS) would never get a value; such a
+        template raises KeywordError.
 
     Returns:
     - pd.DataFrame | pd.Series | None: The query result, or None if the
@@ -101,10 +101,10 @@ def execute_query(
     dtype_backend = 'numpy_nullable' if dtype_backend is None else dtype_backend
     try:
         sql = definition.get_sql(query, env=env, **kwargs)
+        _check_clash(sql)
     except (QueryNotFound, TemplateError, KeywordError) as e:
         errors.remember(settings.name, e)
         raise
-    _warn_clash(sql)
     if index_col is None:
         index_col = sql.params.get('columns')
     elif index_col == False:
@@ -603,29 +603,28 @@ def _param_report(sql: SQL) -> tuple[list[str] | None, list[str] | None]:
         return None, None
     passed = set(sql.params)
     not_passed = sorted(variables - passed)
-    unused = sorted(passed - variables - set(UTIL_KEYWORDS) - set(AGG_KEYWORDS))
+    unused = sorted(passed - variables - set(NAMES))
     return not_passed, unused
 
 
-# Frames in this package; trailing separator, so a sibling folder like
-# query_scripts/ does not match. Not resolved: frames carry the path as imported.
-_PACKAGE_DIR = os.path.join(os.path.dirname(__file__), "")
-
-
-def _warn_clash(sql: SQL) -> None:
+def _check_clash(sql: SQL) -> None:
     """
-    Warn when the template uses a name execute_query consumes itself
+    Raise when the template uses a name execute_query consumes itself
     (EXECUTION_KEYWORDS): such a variable never gets a value through
-    execute_query. A failure in the analysis is ignored: it never stops a
-    query that rendered.
+    execute_query, whether passed or not. A failure in the analysis is
+    ignored: it never stops a query that rendered.
+
+    Raises:
+    - KeywordError: The template uses one of these names.
     """
     try:
         clash = EXECUTION_KEYWORDS & sql.query.params()
     except Exception:
         return
     if clash:
-        warnings.warn(
-            f"{sql.query.name}: template uses {sorted(clash)}; these are "
-            "consumed by execute_query and won't reach the template",
-            skip_file_prefixes=(_PACKAGE_DIR,),    # shown at the caller, past the wrappers
+        raise KeywordError(
+            sql.query.name, keywords=tuple(sorted(clash)),
+            message=f"template uses {sorted(clash)}; these are consumed by "
+                    "execute_query and won't reach the template. Rename the "
+                    "variable in the query.",
         )

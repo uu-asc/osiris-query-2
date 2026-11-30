@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from query.errors import InvalidKeyword
+from query.keywords import AGG_ONLY
 
 if TYPE_CHECKING:
     from query.keywords import WrapKeywords
@@ -50,6 +51,7 @@ class Plan:
     random: bool                    # random order of the result
     n: int | None                   # row limit on the result
     select: tuple[str, ...]         # without agg only
+    distinct: bool                  # without agg only: select distinct
     order_by: tuple[str, ...]       # order of the result; with agg incl. the default order
     agg: Agg | None
 
@@ -63,7 +65,14 @@ def build_plan(kw: 'WrapKeywords') -> Plan:
     source = 'cte$' if kw.cte is None else kw.cte
     if kw.random and kw.order_by:
         raise InvalidKeyword(('random', 'order_by'), '`random` and `order_by` cannot be combined.')
-    if kw.aggfunc or kw.values:
+    aggregating = bool(kw.aggfunc or kw.values)
+    if not aggregating:
+        _check_not_aggregating(kw)
+    elif kw.distinct and not kw.values:
+        raise InvalidKeyword(
+            ('distinct', 'values'),
+            '`distinct` when aggregating needs `values`: count(distinct *) is not valid.')
+    if aggregating:
         if kw.select:
             raise InvalidKeyword(
                 ('select',),
@@ -85,9 +94,19 @@ def build_plan(kw: 'WrapKeywords') -> Plan:
         random=bool(kw.random),
         n=kw.n,
         select=select,
+        distinct=not aggregating and bool(kw.distinct),
         order_by=order_by,
         agg=agg,
     )
+
+
+def _check_not_aggregating(kw: 'WrapKeywords') -> None:
+    passed = tuple(name for name in AGG_ONLY if getattr(kw, name))
+    if passed:
+        names = ', '.join(f'`{name}`' for name in passed)
+        raise InvalidKeyword(
+            (*passed, 'aggfunc', 'values'),
+            f'{names} only work when aggregating: set `aggfunc` or `values`.')
 
 
 # region cte keywords

@@ -1,2 +1,2 @@
-select faculteit, opleiding, vt_dt, status, studentnummer, bedrag
-from studenten
+-- KeywordError (keywords: columns, aggfunc, values)
+-- `columns` only work when aggregating: set `aggfunc` or `values`.

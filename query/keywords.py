@@ -4,8 +4,8 @@ The keywords that modify a query (`select`, `where`, `aggfunc`, `columns`,
 
 `WrapKeywords` is what the user passes; `normalise()` turns it into the frozen
 structures the stages are rendered from (`query.plan`). `DOCSTRING` for
-`get_sql` / `execute_query`, `UTIL_KEYWORDS` and `AGG_KEYWORDS` are derived
-from the fields.
+`get_sql` / `execute_query` and the lists below (`NAMES`, `TRIGGERS`,
+`AGG_ONLY`) are derived from the fields.
 """
 import types
 from dataclasses import MISSING, dataclass, field, fields
@@ -18,19 +18,21 @@ if TYPE_CHECKING:
     from query.plan import Plan
 
 
-def _kw(section: str, doc: str, *, default: Any = None, trigger: bool = False) -> Any:
+def _kw(section: str, doc: str, *, default: Any = None, shared: bool = False) -> Any:
     """
     Field of `WrapKeywords`.
 
     - section: 'CTE' (the query itself) or 'AGG' (aggregation).
     - doc: Description for the docstring. Line breaks are kept.
     - default: Default; shown in the docstring unless None.
-    - trigger: Passing it makes `Query.render` wrap the query. (Until the fix
-      of bug 8, when every keyword triggers it.)
+    - shared: A setting shared with the query template, not a wrap keyword:
+      its value comes from config (`[defaults.aggregation]`) on every call
+      and the template may use it too. Passing it doesn't wrap the query,
+      isn't a collision with a template variable, and needs no aggregation.
     """
     return field(
         default=default,
-        metadata={'section': section, 'doc': doc, 'trigger': trigger},
+        metadata={'section': section, 'doc': doc, 'shared': shared},
     )
 
 
@@ -41,29 +43,31 @@ Value = str | dict[str, Any] | AggregationBuilder
 class WrapKeywords:
     # region cte
     select: str | list[str] | dict[str, str | None] | None = _kw(
-        'CTE', 'Select only specified columns. Not when aggregating.', trigger=True)
+        'CTE', 'Select only specified columns. Not when aggregating.')
     where: str | list[str] | None = _kw(
-        'CTE', 'Select only rows that meet where criteria.', trigger=True)
+        'CTE', 'Select only rows that meet where criteria.')
     order_by: str | list[str] | None = _kw(
         'CTE',
         'Order of the result.\n'
         'When aggregating: group columns (total rows sort last) or measure\n'
         'names, not aggregate expressions; followed by the default order.\n'
-        'Cannot be combined with `random`.',
-        trigger=True)
-    n: int | None = _kw('CTE', 'Fetch only the first n rows of the result.', trigger=True)
+        'Cannot be combined with `random`.')
+    n: int | None = _kw('CTE', 'Fetch only the first n rows of the result.')
     random: bool = _kw(
         'CTE', 'Random order of the result. Cannot be combined with `order_by`.',
-        default=False, trigger=True)
+        default=False)
+    distinct: bool = _kw(
+        'CTE',
+        'Without aggregation: drop duplicate rows (`select distinct`).\n'
+        'When aggregating: count distinct values (the string items of\n'
+        '`values`); needs `values`.',
+        default=False)
     cte: str | None = _kw(
         'CTE',
-        'Select from this CTE of the query instead of from the query itself.',
-        trigger=True)
+        'Select from this CTE of the query instead of from the query itself.')
 
     # region agg
-    aggfunc: str | None = _kw('AGG', 'Aggregation function to use.', trigger=True)
-    distinct: bool = _kw(
-        'AGG', 'Whether to count only distinct rows/values.', default=False)
+    aggfunc: str | None = _kw('AGG', 'Aggregation function to use.')
     columns: str | list[str] | None = _kw('AGG', 'Group by on columns. Optional.')
     values: Value | list[Value] | None = _kw(
         'AGG',
@@ -81,20 +85,21 @@ class WrapKeywords:
         '* column: column to aggregate\n'
         '* case: case statement to aggregate\n'
         '* name: name for resulting aggregated column\n'
-        '* distinct: whether to count only distinct values',
-        trigger=True)
+        '* distinct: whether to count only distinct values')
     having: str | list[str] | None = _kw(
         'AGG', 'Criteria on the aggregated result. Optional.')
     label_val: str = _kw(
         'AGG',
         'Name of the count column when aggregating without `values`.',
-        default='count')
+        default='count',
+        shared=True)
     keep_na: bool = _kw(
         'AGG',
         'Whether to include null/NA values when aggregating.\n'
         'When True, group columns will be coalesced using `label_na`.',
         default=False)
-    label_na: str = _kw('AGG', 'Label for null/NA values.', default='<NA>')
+    label_na: str = _kw(
+        'AGG', 'Label for null/NA values.', default='<NA>', shared=True)
     totals: bool = _kw(
         'AGG',
         'Add totals.\n'
@@ -108,7 +113,8 @@ class WrapKeywords:
         'Use cube() for all possible combinations of totals.\n'
         'Cannot be used with grouping_sets.',
         default=False)
-    label_totals: str = _kw('AGG', 'What label to use for total rows.', default='Total')
+    label_totals: str = _kw(
+        'AGG', 'What label to use for total rows.', default='Total', shared=True)
 
     @classmethod
     def from_kwargs(cls, kwargs: Mapping[str, Any]) -> 'WrapKeywords':
@@ -126,10 +132,18 @@ class WrapKeywords:
         return build_plan(self)
 
 
+# All keyword names.
 NAMES: tuple[str, ...] = tuple(f.name for f in fields(WrapKeywords))
-# Keywords that make Query.render wrap the query, and the others. Derived.
-UTIL_KEYWORDS: list[str] = [f.name for f in fields(WrapKeywords) if f.metadata['trigger']]
-AGG_KEYWORDS: list[str] = [f.name for f in fields(WrapKeywords) if not f.metadata['trigger']]
+# The wrap keywords (not shared): passing one makes Query.render wrap the
+# query, and it may not also be a variable of the query template.
+TRIGGERS: tuple[str, ...] = tuple(
+    f.name for f in fields(WrapKeywords) if not f.metadata['shared'])
+# Wrap keywords that only have an effect when aggregating (with `aggfunc` or
+# `values`, which start the aggregation).
+AGG_ONLY: tuple[str, ...] = tuple(
+    f.name for f in fields(WrapKeywords)
+    if f.metadata['section'] == 'AGG' and not f.metadata['shared']
+    and f.name not in ('aggfunc', 'values'))
 
 
 # region docstring

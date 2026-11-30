@@ -1,14 +1,2 @@
-with cte$ as (
-    select faculteit, opleiding, vt_dt, status, studentnummer, bedrag
-    from studenten
-),
-
-query$ as (
-    select *
-    from cte$
-    where
-        status = 'actief'
-)
-
-select *
-from query$
+-- KeywordError (keywords: columns, aggfunc, values)
+-- `columns` only work when aggregating: set `aggfunc` or `values`.

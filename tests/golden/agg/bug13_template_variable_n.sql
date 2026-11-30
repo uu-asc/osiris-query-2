@@ -1,14 +1,2 @@
-with cte$ as (
-    select faculteit, opleiding, studentnummer
-    from studenten
-    where rownum <= 5
-),
-
-query$ as (
-    select *
-    from cte$
-)
-
-select *
-from query$
-fetch first 5 rows only
+-- KeywordError (keywords: n)
+-- `n`: both a variable of the query and a library keyword. Rename the variable in the query.

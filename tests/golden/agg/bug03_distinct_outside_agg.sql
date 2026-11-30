@@ -10,5 +10,5 @@ query$ as (
         status = 'actief'
 )
 
-select *
+select distinct *
 from query$

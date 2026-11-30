@@ -279,9 +279,9 @@ case('bug01_where_mutated', PLAIN,             # fixed: second render equals the
      twice=True, aggfunc='count', columns=['faculteit', 'opleiding'], where=["status = 'actief'"])
 case('bug02_case_without_name', PLAIN,         # fixed: error
      values=[{'aggfunc': 'count', 'case': "when status = 'actief' then 1"}], columns=['faculteit'])
-case('bug03_distinct_without_values', PLAIN,   # ignored: count(*)
+case('bug03_distinct_without_values', PLAIN,   # fixed: error
      aggfunc='count', distinct=True, columns=['faculteit'])
-case('bug03_distinct_outside_agg', PLAIN,      # ignored: no `select distinct`
+case('bug03_distinct_outside_agg', PLAIN,      # fixed: select distinct
      where="status = 'actief'", distinct=True)
 case('bug04_n_before_aggregation', PLAIN,      # fixed: n result rows
      aggfunc='count', columns=['faculteit'], n=10)
@@ -293,8 +293,8 @@ case('bug05_order_by_ignored', PLAIN,          # fixed: measure first, then the 
      aggfunc='count', columns=['faculteit'], order_by='count desc')
 case('bug07_grouping_sets_string', PLAIN,      # fixed: one set (faculteit)
      aggfunc='count', columns=['faculteit', 'opleiding'], totals=True, grouping_sets='faculteit')
-case('bug08_columns_only', PLAIN, columns=['faculteit'])                 # not wrapped
-case('bug08_columns_with_where', PLAIN,        # wrapped, columns ignored
+case('bug08_columns_only', PLAIN, columns=['faculteit'])                 # fixed: error
+case('bug08_columns_with_where', PLAIN,        # fixed: error
      columns=['faculteit'], where="status = 'actief'")
 case('bug09_aggfunc_without_values', PLAIN, aggfunc='sum', columns=['faculteit'])   # fixed: error
 case('bug11_grouping_sets_without_totals', PLAIN,        # ignored: plain group by
@@ -311,7 +311,7 @@ case('bug14_values_builder', PLAIN,
 case('bug14_values_case', PLAIN,
      values={'aggfunc': 'count', 'case': "when status = 'actief' then 1", 'name': 'actief'},
      columns=['faculteit'])
-case('bug13_template_variable_n', OWN_N, n=5)  # `n` reaches the template and the wrapper
+case('bug13_template_variable_n', OWN_N, n=5)  # fixed: error
 case('bug15_comment_before_select', WITH_CTE_COMMENTED,   # fixed: comment opens cte$
      aggfunc='count', columns=['faculteit'])
 
