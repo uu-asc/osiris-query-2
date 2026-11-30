@@ -1,5 +1,7 @@
 import difflib
 import re
+import warnings
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -27,9 +29,18 @@ from query.wrap import aggspec
 from query.wrap import compose
 from query.wrap.keywords import TRIGGERS, WrapKeywords, docstring
 from query.config import CONFIG, get_paths_from_config
-from query.params.meta import QueryMeta, read_meta
+from query.params.checks import check_connection, check_declared, declared_defaults, is_passed
+from query.params.meta import Issue, QueryMeta, read_meta
 from query import errors
-from query.errors import InvalidKeyword, KeywordError, QueryNotFound, TemplateError, TemplateRaise
+from query.errors import (
+    InvalidKeyword,
+    KeywordError,
+    ParamError,
+    ParamWarning,
+    QueryNotFound,
+    TemplateError,
+    TemplateRaise,
+)
 
 
 SqlString: TypeAlias = str
@@ -187,30 +198,77 @@ class Query:
         return meta.find_undeclared_variables(self.env.parse(self.text))
 
     @cached_property
+    def _meta_read(self) -> tuple[QueryMeta | None, list[Issue]]:
+        return read_meta(self.text)
+
+    @cached_property
     def meta(self) -> QueryMeta | None:
         """
         The meta block (`{# meta ... #}` first in the file); None if there
-        is none or it is not valid TOML. Issues in the block: `read_meta`.
+        is none or it is not valid TOML. Issues in the block: `check`.
         """
-        return read_meta(self.text)[0]
+        return self._meta_read[0]
+
+    def check(
+        self,
+        params: Mapping[str, Any] | None = None,
+        *,
+        connection: str | None = None,
+    ) -> list[Issue]:
+        """
+        Issues of the meta block, and of `params` against the declared
+        parameters (missing_required, type_mismatch, invalid_choice). With
+        `connection`: connection_mismatch if the block declares another one.
+        None passed for a declared parameter counts as not passed. A query
+        without a meta block has no issues.
+        """
+        params = {} if params is None else params
+        meta, issues = self._meta_read
+        issues = list(issues)
+        if meta is not None:
+            issues += check_declared(meta, params)
+            if connection is not None:
+                issues += check_connection(meta, connection)
+        return issues
 
     def render(self, **params) -> 'SQL':
         """
-        Render the query with `params`. The aggregation defaults (AGG_DEFAULTS)
-        are used for rendering; `SQL.params` holds only `params`.
+        Render the query with `params`. When the query has a meta block, the
+        parameters are checked first and declared defaults are injected for
+        parameters not passed (None counts as not passed); warnings are
+        emitted as ParamWarning. The aggregation defaults (AGG_DEFAULTS) are
+        used for rendering. `SQL.params` holds `params` as passed,
+        `SQL.defaults` the injected defaults.
 
         Raises:
+        - ParamError: The meta block is invalid, or `params` violate the
+          declared parameters. Nothing is rendered.
         - TemplateError: Rendering the query (or a file it includes) failed,
           e.g. a variable that is not passed is output.
         - KeywordError: Library keywords (where, values, ...) are invalid,
           or a passed library keyword is also a variable of the query.
         """
         _check_keyword_clash(self, params)
+        issues = self.check(params)
+        found = [i for i in issues if i.level == 'error']
+        if found:
+            raise ParamError(self.name, issues=tuple(found), passed=dict(params), path=self.path)
+        _warn(self.name, issues)
+        defaults: dict[str, Any] = {}
         context = AGG_DEFAULTS | params
+        if self.meta is not None:
+            defaults = declared_defaults(self.meta, params)
+            # A declared parameter passed as None is not passed: undefined
+            # in the template unless it has a default.
+            given = {
+                k: v for k, v in params.items()
+                if k not in self.meta.parameters or is_passed(params, k)
+            }
+            context = AGG_DEFAULTS | given | defaults
         try:
             rendered = self.env.from_string(self.text).render(**context)
         except Exception as e:
-            raise _template_error(e, self, params) from e
+            raise _template_error(e, self, params, defaults) from e
         if any(name in params for name in TRIGGERS):
             try:
                 rendered = wrap_sql(rendered, env=self.env, **context)
@@ -218,7 +276,7 @@ class Query:
                 # Wrong keyword arguments are by far the most likely cause, so
                 # everything is reported as KeywordError; the cause is chained.
                 raise _keyword_error(e, self) from e
-        return SQL(rendered, query=self, params=dict(params))
+        return SQL(rendered, query=self, params=dict(params), defaults=defaults)
 
 
 @dataclass(frozen=True, eq=False)
@@ -231,11 +289,14 @@ class SQL:
     Fields:
     - text: The rendered SQL.
     - query: The query it was rendered from.
-    - params: The parameters it was rendered with.
+    - params: The parameters as passed.
+    - defaults: Declared defaults (meta block) injected for parameters not
+      passed. AGG_DEFAULTS are in neither.
     """
     text: str
     query: Query
     params: dict[str, Any]
+    defaults: dict[str, Any] = field(default_factory=dict)
 
     def __str__(self) -> str:
         return self.text
@@ -474,15 +535,21 @@ def _relative_name(filename: str, searched: list[Path]) -> str | None:
     return None
 
 
-def _template_error(e: Exception, query: Query, params: dict[str, Any]) -> TemplateError:
+def _template_error(
+    e: Exception,
+    query: Query,
+    params: dict[str, Any],
+    defaults: dict[str, Any] | None = None,
+) -> TemplateError:
     """
     TemplateError for an exception raised while rendering `query` with
-    `params`. The template and line come from the exception (syntax errors)
-    or from the traceback (other errors). '<template>' or no filename means
-    the query itself.
+    `params` (and injected `defaults`). The template and line come from the
+    exception (syntax errors) or from the traceback (other errors).
+    '<template>' or no filename means the query itself.
     """
     if isinstance(e, NotPassed):
-        passed = ', '.join(params) or '(none)'
+        names = [*params, *(f"{name} (default)" for name in defaults or {})]
+        passed = ', '.join(names) or '(none)'
         message = f"variable `{e.name}` is not passed and has no default\npassed: {passed}"
     else:
         message = _message(e)
@@ -510,6 +577,13 @@ def _template_error(e: Exception, query: Query, params: dict[str, Any]) -> Templ
         query.name, template=name, message=message,
         source=source, lineno=lineno, path=str(Path(filename).resolve()),
     )
+
+
+def _warn(query_name: str, issues: list[Issue]) -> None:
+    """Emit the warning-level `issues` as ParamWarning."""
+    for issue in issues:
+        if issue.level == 'warning':
+            warnings.warn(ParamWarning(f"{query_name}: {issue.message}"), stacklevel=3)
 
 
 def _check_keyword_clash(query: Query, params: dict[str, Any]) -> None:

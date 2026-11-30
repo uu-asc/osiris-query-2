@@ -94,6 +94,8 @@ def add_quick_filter(column_name: str) -> Callable:
 
     This decorator allows functions to accept an additional keyword argument (named by column_name) which gets transformed into a SQL-style IN clause and added to the 'where' parameter of the decorated function.
 
+    The quick filter defers to the query: if the query template uses `column_name` as a variable, the keyword is passed to the template unchanged.
+
     Parameters
     ----------
     column_name : str
@@ -107,6 +109,12 @@ def add_quick_filter(column_name: str) -> Callable:
     def decorator(func: Callable) -> Callable:
         @wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
+            source = args[0] if args else kwargs.get('query')
+            if (
+                kwargs.get(column_name) is not None
+                and _template_uses(source, column_name, kwargs.get('env'))
+            ):
+                return func(*args, **kwargs)
             key: str | list[str] | None = kwargs.pop(column_name, None)
             if key is not None:
                 keys = [key] if isinstance(key, str) else key
@@ -121,6 +129,22 @@ def add_quick_filter(column_name: str) -> Callable:
             return func(*args, **kwargs)
         return wrapper
     return decorator
+
+
+def _template_uses(source: Any, name: str, env: Any = None) -> bool:
+    """
+    Whether the query template `source` uses `name` as a variable. False for
+    an SQL (already rendered) and when the query can't be found or parsed:
+    execute_query reports that itself. Doesn't follow `{% include %}`.
+    """
+    # definition imports this module: imported here to avoid a cycle.
+    from query import definition
+    if source is None or isinstance(source, definition.SQL):
+        return False
+    try:
+        return name in definition.as_query(source, env).params()
+    except Exception:
+        return False
 
 
 # region excel

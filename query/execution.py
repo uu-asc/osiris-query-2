@@ -14,11 +14,13 @@ from sqlalchemy.exc import DBAPIError
 from query import definition, errors, utils
 from query.config import ConnectionSettings
 from query.definition import EXECUTION_KEYWORDS, SQL, Query
+from query.params.checks import check_connection
 from query.wrap.keywords import NAMES
 from query.wrap.plan import group_names
 from query.errors import (
     ConnectError,
     KeywordError,
+    ParamError,
     QueryCancelled,
     QueryError,
     QueryNotFound,
@@ -90,7 +92,10 @@ def execute_query(
         `<connection module>.last_error`.
 
     Raises:
-    - QueryNotFound, TemplateError, KeywordError: Always; nothing was sent.
+    - QueryNotFound, ParamError, TemplateError, KeywordError: Always;
+        nothing was sent.
+    Warnings (ParamWarning): from the meta block of the query, and when it
+    declares another connection than this one (connection_mismatch).
     - ConnectError, QueryError: Only with `raise_errors=True`.
     - TypeError: `query` is an SQL and template keywords were passed, or the
         statement returned no result set (after it has run).
@@ -103,9 +108,10 @@ def execute_query(
     try:
         sql = definition.get_sql(query, env=env, **kwargs)
         _check_clash(sql)
-    except (QueryNotFound, TemplateError, KeywordError) as e:
+    except (QueryNotFound, ParamError, TemplateError, KeywordError) as e:
         errors.remember(settings.name, e)
         raise
+    _check_connection(sql, settings.name)
     if index_col is None:
         index_col = group_names(sql.params.get('columns'))
     elif index_col == False:
@@ -482,6 +488,7 @@ class QueryExecution:
             db_message=driver.message,
             raw_offset=raw_offset,
             passed=dict(self.sql.params),
+            defaults=dict(self.sql.defaults),
             not_passed=not_passed,
             unused=unused,
             path=self.sql.query.path,
@@ -603,9 +610,16 @@ def _param_report(sql: SQL) -> tuple[list[str] | None, list[str] | None]:
     except Exception:
         return None, None
     passed = set(sql.params)
-    not_passed = sorted(variables - passed)
+    not_passed = sorted(variables - passed - set(sql.defaults))
     unused = sorted(passed - variables - set(NAMES))
     return not_passed, unused
+
+
+def _check_connection(sql: SQL, connection: str) -> None:
+    """ParamWarning when the query declares another connection (connection_mismatch)."""
+    meta = sql.query.meta
+    if meta is not None:
+        definition._warn(sql.query.name, check_connection(meta, connection))
 
 
 def _check_clash(sql: SQL) -> None:

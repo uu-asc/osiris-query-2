@@ -180,7 +180,7 @@ class QueryMetaTest(unittest.TestCase):
         self.assertNotIn('meta=', repr(query))
 
     def test_block_not_rendered(self) -> None:
-        sql = Query.from_text(BLOCK, env=self.env).render()
+        sql = Query.from_text(BLOCK, env=self.env).render(collegejaar=2024, bare=1)
         self.assertEqual(sql.text, 'select a\nfrom t')   # Jinja drops the final newline
 
     def test_block_variables_not_params(self) -> None:

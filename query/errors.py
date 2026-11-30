@@ -15,6 +15,10 @@ Driver details are read by duck typing where the errors are created.
 - QueryNotFound: the query file was not found.
 - KeywordError: library keywords (where, values, totals, ...) were passed in
   an invalid way; nothing was sent.
+- ParamError: the passed parameters or the meta block of the query violate
+  what the meta block declares; nothing was rendered or sent.
+- ParamWarning (a UserWarning, not an error): a warning about a query's
+  parameters or meta block, emitted with `warnings.warn`.
 - QueryCancelled: the execution was cancelled (`QueryExecution.cancel()`).
 
 The error objects hold data only. Both renderings are built from the fields:
@@ -38,7 +42,10 @@ import sys
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from query.params.meta import Issue
 
 
 class OsirisQueryError(Exception):
@@ -161,16 +168,29 @@ def _all_rows(text: str, error_line: int | None) -> list[tuple[int, str, bool]]:
     return [(n, line, n == error_line) for n, line in enumerate(_lines(text), start=1)]
 
 
+def _passed_values(passed: dict[str, Any], defaults: dict[str, Any] | None = None) -> list[tuple[str, str]]:
+    """
+    (name, shortened value) for the passed parameters, then the injected
+    defaults with the value labelled '(default)'.
+    """
+    return [
+        *((k, _short(v)) for k, v in passed.items()),
+        *((k, f"{_short(v)} (default)") for k, v in (defaults or {}).items()),
+    ]
+
+
 def _param_lines(
     passed: dict[str, Any],
     not_passed: list[str] | None,
     unused: list[str] | None,
+    defaults: dict[str, Any] | None = None,
 ) -> list[str]:
     """
     Parameter section. `not_passed` and `unused` are left out when None
-    (no template) or empty.
+    (no template) or empty. Injected `defaults` follow the passed values,
+    labelled '(default)'.
     """
-    values = ', '.join(f"{k}={_short(v)}" for k, v in passed.items()) or '(none)'
+    values = ', '.join(f"{k}={v}" for k, v in _passed_values(passed, defaults)) or '(none)'
     out = [f"passed      {values}"]
     if not_passed:
         out.append(f"not passed  {', '.join(not_passed)}")
@@ -419,6 +439,8 @@ class QueryError(_Displayable, OsirisQueryError):
       Oracle compile-time errors taken from a second parse with
       cursor_sharing = exact (see `execution._exact_offset`).
     - passed: Template parameters the SQL was rendered with (`SQL.params`).
+    - defaults: Declared defaults injected for parameters not passed
+      (`SQL.defaults`).
     - not_passed: Template variables without a value. Some may be optional.
       None if the template analysis failed.
     - unused: Passed, but neither a template variable nor a library keyword.
@@ -439,6 +461,7 @@ class QueryError(_Displayable, OsirisQueryError):
     unused: list[str] | None = None
     path: str | None = None
     raised_at: datetime = field(default_factory=datetime.now)
+    defaults: dict[str, Any] = field(default_factory=dict)
     offset: int | None = field(init=False, default=None)
 
     def __post_init__(self) -> None:
@@ -462,7 +485,7 @@ class QueryError(_Displayable, OsirisQueryError):
         out += [
             self.db_message,
             '',
-            *_param_lines(self.passed, self.not_passed, self.unused),
+            *_param_lines(self.passed, self.not_passed, self.unused, self.defaults),
             '',
         ]
         width = len(str(len(_lines(self.sql))))
@@ -495,7 +518,7 @@ class QueryError(_Displayable, OsirisQueryError):
             title=[self.connection, self.query_name],
             raised_at=_timestamp(self.raised_at),
             message=self.db_message,
-            passed=[(k, _short(v)) for k, v in self.passed.items()],
+            passed=_passed_values(self.passed, self.defaults),
             position=position,
             context=context,
             full=_html_rows(lines, range(1, len(lines) + 1), line, column),
@@ -701,6 +724,67 @@ class KeywordError(_Displayable, OsirisQueryError):
             raised_at=_timestamp(self.raised_at),
             message=self.message,
         )
+
+
+@dataclass(eq=False)
+class ParamError(_Displayable, OsirisQueryError):
+    """
+    The passed parameters or the meta block of the query violate what the
+    meta block declares (missing_required, type_mismatch, invalid_choice,
+    invalid_toml, ...). Raised by `Query.render` before rendering; nothing
+    was rendered or sent to the database.
+
+    Fields:
+    - query_name: Query path, or '<inline>' for inline SQL.
+    - issues: The errors found (`query.params.meta.Issue`, level 'error').
+    - passed: The parameters as passed.
+    - path: Full path of the query file; None for inline SQL.
+    - raised_at: When the error occurred.
+    """
+    query_name: str
+    issues: tuple['Issue', ...]
+    passed: dict[str, Any] = field(default_factory=dict)
+    path: str | None = None
+    raised_at: datetime = field(default_factory=datetime.now)
+
+    def __post_init__(self) -> None:
+        super().__init__(self.message)
+
+    @property
+    def message(self) -> str:
+        """One line per issue: code, then message."""
+        width = max((len(i.code) for i in self.issues), default=0) + 2
+        return '\n'.join(f"{i.code:<{width}}{i.message}" for i in self.issues)
+
+    def __repr__(self) -> str:
+        codes = tuple(i.code for i in self.issues)
+        return f"ParamError(query={self.query_name!r}, codes={codes!r})"
+
+    def __str__(self) -> str:
+        out = [f"ParamError {self.query_name}  ({_timestamp(self.raised_at)})"]
+        if self.path:
+            out.append(self.path)
+        out += [self.message, '', *_param_lines(self.passed, None, None)]
+        return '\n'.join(out)
+
+    def _repr_html_(self) -> str:
+        return _render_html(
+            'param_error.html.j2',
+            e=self,
+            kind='ParamError',
+            title=[self.query_name],
+            raised_at=_timestamp(self.raised_at),
+            message=self.message,
+            passed=_passed_values(self.passed),
+        )
+
+
+class ParamWarning(UserWarning):
+    """
+    A warning about a query's parameters or meta block (unknown_field,
+    connection_mismatch, ...). Filter with
+    `warnings.filterwarnings('ignore', category=ParamWarning)`.
+    """
 
 
 @dataclass(eq=False)

@@ -1,0 +1,8 @@
+{#
+ParamError. Extra context: passed (list of (name, shortened value)).
+#}
+{% extends 'base.html.j2' %}
+{% from 'macros.html.j2' import params %}
+{% block body %}
+{{ params(passed, None, None) }}
+{% endblock %}
