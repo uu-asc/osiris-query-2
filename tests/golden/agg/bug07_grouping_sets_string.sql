@@ -21,15 +21,7 @@ agg$ as (
     from query$
     group by
         grouping sets (
-            (f),
-            (a),
-            (c),
-            (u),
-            (l),
-            (t),
-            (e),
-            (i),
-            (t)
+            (faculteit)
         )
     order by
         grouping(faculteit),

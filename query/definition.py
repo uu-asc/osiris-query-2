@@ -527,6 +527,8 @@ def wrap_sql(
     tokens = sqlparse.parse(sql)[0].tokens
     has_cte = any(token.ttype is CTE for token in tokens)
     body, main_statement = split_sql_from_tokens(tokens)
+    if has_cte:
+        body, main_statement = _move_trailing_comments(body, main_statement)
 
     return compose.compose(
         ENV if env is None else env,
@@ -535,6 +537,22 @@ def wrap_sql(
         has_cte=has_cte,
         main_statement=main_statement,
     )
+
+
+# Comments (and whitespace) at the end of a text.
+_TRAILING_COMMENTS = re.compile(r'(?:\s*(?:--[^\n]*|/\*.*?\*/))+\s*$', re.S)
+
+
+def _move_trailing_comments(body: str, main_statement: str) -> tuple[str, str]:
+    """
+    Comments between the query's own CTEs and its main statement move to the
+    front of the main statement. Otherwise the comma that joins the stages
+    to those CTEs would follow the comment, and end up inside a `--` comment.
+    """
+    m = _TRAILING_COMMENTS.search(body)
+    if not m:
+        return body, main_statement
+    return body[:m.start()], body[m.start():].lstrip() + main_statement
 
 
 def split_sql_from_tokens(

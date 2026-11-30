@@ -14,11 +14,11 @@ KeywordError is pinned as two comment lines with keywords and message.
 After an update the change is reviewed in git. Needs the real sqlparse (the
 wrapper splits the query with it).
 
-Cases named `bug<nn>_...` pin the *current, wrong* behaviour of known bugs
-(numbers as in the design spec "agg revisit"). A fix shows up as a diff of
-that reference. Bug 6 (the order lives in the CTE, the final select has none)
-is visible in every agg reference. Bug 10 (`label_val` defaults to `aggfunc`)
-is visible in `agg_count`.
+Cases named `bug<nn>_...` belong to known bugs (numbers as in the design spec
+"agg revisit"). Before the fix they pin the wrong behaviour; the fix shows up
+as a diff of that reference, which from then on pins the fixed behaviour.
+Bug 6 (the order lives in the CTE, the final select has none) is visible in
+every agg reference.
 """
 import copy
 import difflib
@@ -38,7 +38,7 @@ UPDATE = bool(os.environ.get('OQ2_UPDATE_GOLDEN'))
 
 # Pinned, so that a local config/config.toml can't change the references.
 # Same values as `[defaults.aggregation]` in config.default.toml.
-DEFAULTS = {'label_totals': 'Total', 'label_na': '<NA>'}
+DEFAULTS = {'label_totals': 'Total', 'label_na': '<NA>', 'label_val': 'count'}
 
 
 # region base queries
@@ -53,6 +53,17 @@ with s as (
     from studenten
     where jaar = 2024
 )
+select *
+from s
+"""
+
+# a comment between the query's own CTEs and its main select (bug 15)
+WITH_CTE_COMMENTED = """\
+with s as (
+    select faculteit, opleiding, vt_dt, status, studentnummer, bedrag
+    from studenten
+)
+-- studenten per opleiding
 select *
 from s
 """
@@ -122,7 +133,7 @@ case('cte_base_cte_keyword', WITH_CTE, cte='s', where="status = 'actief'")
 case('cte_leading_comment', COMMENTED, where="status = 'actief'")
 
 # agg: result shape (aggfunc, values, columns)
-case('agg_count', PLAIN, aggfunc='count')                       # bug 10: alias is `count`
+case('agg_count', PLAIN, aggfunc='count')                       # alias: label_val
 case('agg_count_label_val', PLAIN, aggfunc='count', label_val='aantal')
 case('agg_columns_str', PLAIN, aggfunc='count', columns='faculteit')
 case('agg_columns_list1', PLAIN, aggfunc='count', columns=['faculteit'])
@@ -258,10 +269,10 @@ case('real_2', REAL_2,
          (),
      ])
 
-# known bugs: current (wrong) output
-case('bug01_where_mutated', PLAIN,             # second render: `is not null` twice
+# known bugs: wrong output until fixed, fixed output after
+case('bug01_where_mutated', PLAIN,             # fixed: second render equals the first
      twice=True, aggfunc='count', columns=['faculteit', 'opleiding'], where=["status = 'actief'"])
-case('bug02_case_without_name', PLAIN,         # aggregate without alias, empty select item
+case('bug02_case_without_name', PLAIN,         # fixed: error
      values=[{'aggfunc': 'count', 'case': "when status = 'actief' then 1"}], columns=['faculteit'])
 case('bug03_distinct_without_values', PLAIN,   # ignored: count(*)
      aggfunc='count', distinct=True, columns=['faculteit'])
@@ -275,20 +286,19 @@ case('bug05_select_ignored', PLAIN,
      aggfunc='count', columns=['faculteit'], select=['faculteit'])
 case('bug05_order_by_ignored', PLAIN,
      aggfunc='count', columns=['faculteit'], order_by='count(*) desc')
-case('bug07_grouping_sets_string', PLAIN,      # iterates over the characters
+case('bug07_grouping_sets_string', PLAIN,      # fixed: one set (faculteit)
      aggfunc='count', columns=['faculteit', 'opleiding'], totals=True, grouping_sets='faculteit')
 case('bug08_columns_only', PLAIN, columns=['faculteit'])                 # not wrapped
 case('bug08_columns_with_where', PLAIN,        # wrapped, columns ignored
      columns=['faculteit'], where="status = 'actief'")
-case('bug09_aggfunc_without_values', PLAIN, aggfunc='sum', columns=['faculteit'])   # sum(*)
+case('bug09_aggfunc_without_values', PLAIN, aggfunc='sum', columns=['faculteit'])   # fixed: error
 case('bug11_grouping_sets_without_totals', PLAIN,        # ignored: plain group by
      aggfunc='count', columns=['faculteit', 'opleiding'], grouping_sets=[('faculteit',), ()])
 case('bug11_cube_totals_without_totals', PLAIN,          # same for cube_totals
      aggfunc='count', columns=['faculteit', 'opleiding'], cube_totals=True)
 case('bug12_random_and_order_by', PLAIN, random=True, order_by='faculteit')   # order_by wins
-# not in the spec's list: a single mapping or builder as `values`, without
-# call-level `aggfunc`, is rejected ("any item in `values` is string"): the
-# check in block.assert.sql iterates the keys of the mapping. A list works.
+# fixed: a single mapping or builder as `values`, without call-level
+# `aggfunc`, was rejected ("any item in `values` is string"); now rendered.
 case('bug14_values_mapping', PLAIN,
      values={'aggfunc': 'sum', 'column': 'bedrag', 'name': 'totaal'}, columns=['faculteit'])
 case('bug14_values_builder', PLAIN,
@@ -297,6 +307,8 @@ case('bug14_values_case', PLAIN,
      values={'aggfunc': 'count', 'case': "when status = 'actief' then 1", 'name': 'actief'},
      columns=['faculteit'])
 case('bug13_template_variable_n', OWN_N, n=5)  # `n` reaches the template and the wrapper
+case('bug15_comment_before_select', WITH_CTE_COMMENTED,   # fixed: comment opens cte$
+     aggfunc='count', columns=['faculteit'])
 
 
 # region test

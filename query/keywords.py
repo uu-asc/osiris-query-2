@@ -77,11 +77,10 @@ class WrapKeywords:
         trigger=True)
     having: str | list[str] | None = _kw(
         'AGG', 'Criteria on the aggregated result. Optional.')
-    label_val: str | None = _kw(
+    label_val: str = _kw(
         'AGG',
-        'What label to use for the aggregation result.\n'
-        'Only relevant when not grouping.\n'
-        'By default uses `aggfunc`.')
+        'Name of the count column when aggregating without `values`.',
+        default='count')
     keep_na: bool = _kw(
         'AGG',
         'Whether to include null/NA values when aggregating.\n'

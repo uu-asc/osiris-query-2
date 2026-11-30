@@ -9,6 +9,7 @@ library = []
 [defaults.aggregation]
 label_totals = "Total"
 label_na = "<NA>"
+label_val = "count"
 
 # One section per connection. Importing a connection module (e.g.
 # `from query import osiris`) validates its section and reports all problems

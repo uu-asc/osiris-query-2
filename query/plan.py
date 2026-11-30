@@ -5,7 +5,7 @@ result is a `Plan`: finished data without SQL fragments of a dialect; those
 come from `query.dialect` when the stages are rendered.
 
 Known bugs are reproduced on purpose until their fix (numbers as in the design
-spec "agg revisit"): 1 (the caller's `where` list is extended), 2, 5, 7, 11, 14.
+spec "agg revisit"): 5, 11.
 """
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -42,7 +42,7 @@ class Agg:
 @dataclass(frozen=True)
 class Plan:
     source: str                     # what the filter stage selects from
-    where: tuple[str, ...]          # includes the agg's not-null conditions (bug 1)
+    where: tuple[str, ...]          # includes the agg's not-null conditions
     random: bool
     n: int | None
     select: tuple[str, ...]         # without agg only (bug 5)
@@ -74,24 +74,16 @@ def build_plan(kw: 'WrapKeywords') -> Plan:
 
 # region cte keywords
 def _where(where: Any, extra: tuple[str, ...] = ()) -> list[str]:
-    """
-    Conditions of `where` (str or list of str) followed by `extra`.
-
-    Known bug (1), kept until its fix: with a list, `extra` is appended to the
-    caller's list.
-    """
+    """Conditions of `where` (str or list of str) followed by `extra`; a new list."""
     if not where:
         conditions: list[str] = []
     elif isinstance(where, str):
         conditions = [where]
-    elif isinstance(where, list):
-        conditions = where
-    elif isinstance(where, tuple):
+    elif isinstance(where, (list, tuple)):
         conditions = list(where)
     else:
         raise InvalidKeyword(('where',), 'Cannot process the `where` clause. Supported types: str, list')
-    conditions.extend(extra)
-    return conditions
+    return conditions + list(extra)
 
 
 def _select(select: Any) -> tuple[str, ...]:
@@ -131,7 +123,7 @@ def _agg(kw: 'WrapKeywords') -> Agg:
         columns=columns,
         measures=_measures(
             kw.aggfunc, kw.values, kw.distinct,
-            kw.aggfunc if kw.label_val is None else kw.label_val,
+            kw.label_val,
         ),
         grouping_sets=None if cube else _grouping_sets(columns, totals, kw.grouping_sets),
         cube=cube,
@@ -154,26 +146,26 @@ def _items(value: Any) -> tuple[str, ...]:
 
 def _check_aggfunc(aggfunc: str | None, values: Any) -> None:
     """
-    Without `aggfunc`, `values` must carry it. Port of the check that lived in
-    block.assert.sql, including its flaw (bug 14): a mapping that has its own
-    `aggfunc` falls through to the iterable branch, so its keys are checked
-    as if they were items. The message of the last offending item wins.
+    Without `aggfunc`, `values` must carry it: a mapping its own `aggfunc`,
+    a list in every item (builders arrive as mappings). Only called when
+    `aggfunc` or `values` is set.
     """
     if aggfunc is not None:
         return
-    message = None
-    if not values:
-        message = 'Neither `aggfunc` or `values` was set.'
-    elif isinstance(values, str):
+    if isinstance(values, str):
         message = 'If `values` is string, then `aggfunc` is required.'
-    elif isinstance(values, Mapping) and 'aggfunc' not in values:
-        message = 'If `values` is mapping, then mapping should contain `aggfunc` key or `aggfunc` should be set.'
+    elif isinstance(values, Mapping):
+        message = None if 'aggfunc' in values else (
+            'If `values` is mapping, then mapping should contain `aggfunc` key '
+            'or `aggfunc` should be set.')
+    elif any(isinstance(item, str) for item in values):
+        message = 'If any item in `values` is string, then `aggfunc` is required.'
+    elif any(isinstance(item, Mapping) and 'aggfunc' not in item for item in values):
+        message = (
+            'If any item in `values` is a mapping, then mapping should contain '
+            '`aggfunc` key or `aggfunc` should be set.')
     else:
-        for item in values:
-            if isinstance(item, str):
-                message = 'If any item in `values` is string, then `aggfunc` is required.'
-            elif isinstance(item, Mapping) and 'aggfunc' not in item:
-                message = 'If any item in `values` is a mapping, then mapping should contain `aggfunc` key or `aggfunc` should be set.'
+        message = None
     if message:
         raise InvalidKeyword(('aggfunc', 'values'), message)
 
@@ -182,13 +174,18 @@ def _measures(
     aggfunc: str | None,
     values: Any,
     distinct: bool,
-    label_val: str | None,
+    label_val: str,
 ) -> tuple[Measure, ...]:
     """
     Every accepted form of `values` as measures. `distinct` (call level) only
-    applies to strings; mappings have their own.
+    applies to strings; mappings have their own. Without `values` the only
+    measure is `count(*)`, named `label_val`.
     """
     if not values:
+        if aggfunc.lower() != 'count':
+            raise InvalidKeyword(
+                ('aggfunc', 'values'),
+                f"Without `values`, `aggfunc` can only be 'count' (got {aggfunc!r}).")
         return (Measure(aggfunc, None, label_val),)
     if isinstance(values, str):
         return (Measure(aggfunc, values, values, distinct),)
@@ -202,7 +199,8 @@ def _measures(
 
 
 def _measure_from_mapping(aggfunc: str | None, item: Mapping[str, Any]) -> Measure:
-    # A mapping with `case` and no `name` has no alias (bug 2).
+    if 'case' in item and not item.get('name'):
+        raise InvalidKeyword(('values',), 'A mapping with `case` needs `name`.')
     expr = f"case {item['case']} end" if 'case' in item else item.get('column', '')
     name = item['name'] if 'name' in item else item.get('column')
     return Measure(item.get('aggfunc', aggfunc), expr, name, bool(item.get('distinct')))
@@ -214,12 +212,14 @@ def _grouping_sets(
     grouping_sets: Any,
 ) -> tuple[tuple[str, ...], ...] | None:
     """
-    Grouping sets for totals; None for a plain group by. Known flaws, kept
-    until their fix: a `grouping_sets` string is iterated by character (7);
-    `grouping_sets` is ignored without `totals` (11).
+    Grouping sets for totals; None for a plain group by. A string is one set
+    of one column. Known flaw, kept until its fix: `grouping_sets` is ignored
+    without `totals` (11).
     """
     if not totals:
         return None
+    if isinstance(grouping_sets, str):
+        grouping_sets = [grouping_sets]
     if grouping_sets:
         return tuple(
             (gs,) if isinstance(gs, str) else tuple(map(str, gs))

@@ -10,8 +10,6 @@ query$ as (
         status = 'actief'
         and faculteit is not null
         and opleiding is not null
-        and faculteit is not null
-        and opleiding is not null
 ),
 
 agg$ as (
