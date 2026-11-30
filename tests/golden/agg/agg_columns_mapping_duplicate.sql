@@ -1,0 +1,2 @@
+-- KeywordError (keywords: columns)
+-- Group column name 'opleiding' occurs more than once.

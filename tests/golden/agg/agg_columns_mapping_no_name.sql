@@ -1,0 +1,2 @@
+-- KeywordError (keywords: columns)
+-- 'upper(faculteit)' cannot be the name of a group column: use a plain name (letters, digits, _). Give it a name: columns={'upper(faculteit)': <name>}.

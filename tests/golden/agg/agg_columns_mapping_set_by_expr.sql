@@ -1,0 +1,2 @@
+-- KeywordError (keywords: grouping_sets, columns)
+-- Grouping set (upper(faculteit)): upper(faculteit) not in `columns`. Sets use the names in the result: faculteit, niveau, vt_dt.

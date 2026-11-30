@@ -1,2 +1,2 @@
 -- KeywordError (keywords: select)
--- `select` cannot be used when aggregating: the result has the group columns and the measures.
+-- `select` cannot be used when aggregating: the result has the group columns and the measures. To rename group columns, pass `columns` as a mapping.
