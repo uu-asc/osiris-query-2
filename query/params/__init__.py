@@ -1,0 +1,8 @@
+"""
+Parameters of query templates: what a query declares about its parameters
+and, later, what can be inferred from the template.
+
+- meta: the meta block (`{# meta ... #}`) at the start of a query file:
+  `read_meta`, `QueryMeta`, `DeclaredParam`, `Issue`
+- types: the type vocabulary of the meta block (`matches`)
+"""
