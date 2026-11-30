@@ -23,11 +23,6 @@ agg$ as (
         grouping sets (
             (faculteit)
         )
-    order by
-        grouping(faculteit),
-        faculteit,
-        grouping(opleiding),
-        opleiding
 )
 
 select
@@ -43,3 +38,8 @@ select
     end opleiding,
     count
 from agg$
+order by
+    agg$.faculteit$group,
+    agg$.faculteit,
+    agg$.opleiding$group,
+    agg$.opleiding

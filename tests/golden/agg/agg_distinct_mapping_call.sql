@@ -18,11 +18,11 @@ agg$ as (
     from query$
     group by
         faculteit
-    order by
-        faculteit
 )
 
 select
     faculteit,
     studentnummer
 from agg$
+order by
+    agg$.faculteit

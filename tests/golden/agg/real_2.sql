@@ -29,13 +29,6 @@ agg$ as (
             (herkomst_nationaliteit),
             ()
         )
-    order by
-        grouping(herkomst_nationaliteit),
-        herkomst_nationaliteit,
-        grouping(type_vooropleiding),
-        type_vooropleiding,
-        grouping(school_naam),
-        school_naam
 )
 
 select
@@ -56,3 +49,10 @@ select
     end school_naam,
     studentnummer
 from agg$
+order by
+    agg$.herkomst_nationaliteit$group,
+    agg$.herkomst_nationaliteit,
+    agg$.type_vooropleiding$group,
+    agg$.type_vooropleiding,
+    agg$.school_naam$group,
+    agg$.school_naam

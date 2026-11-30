@@ -36,11 +36,6 @@ agg$ as (
         1 = 1
         and sum(bedrag) > 0
         and count(*) > 1
-    order by
-        grouping(faculteit),
-        faculteit,
-        grouping(opleiding),
-        opleiding
 )
 
 select
@@ -57,3 +52,8 @@ select
     totaal,
     voltijd
 from agg$
+order by
+    agg$.faculteit$group,
+    agg$.faculteit,
+    agg$.opleiding$group,
+    agg$.opleiding

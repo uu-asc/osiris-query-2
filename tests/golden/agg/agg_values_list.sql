@@ -19,8 +19,6 @@ agg$ as (
     from query$
     group by
         faculteit
-    order by
-        faculteit
 )
 
 select
@@ -28,3 +26,5 @@ select
     bedrag,
     studentnummer
 from agg$
+order by
+    agg$.faculteit

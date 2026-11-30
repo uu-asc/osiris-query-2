@@ -22,11 +22,11 @@ agg$ as (
         1 = 1
         and count(*) > 5
         and count(*) < 100
-    order by
-        faculteit
 )
 
 select
     faculteit,
     count
 from agg$
+order by
+    agg$.faculteit

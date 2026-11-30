@@ -17,8 +17,8 @@ wrapper splits the query with it).
 Cases named `bug<nn>_...` belong to known bugs (numbers as in the design spec
 "agg revisit"). Before the fix they pin the wrong behaviour; the fix shows up
 as a diff of that reference, which from then on pins the fixed behaviour.
-Bug 6 (the order lives in the CTE, the final select has none) is visible in
-every agg reference.
+Bug 6 (the order lived in the CTE, the final select had none) is fixed in
+every agg reference with columns.
 """
 import copy
 import difflib

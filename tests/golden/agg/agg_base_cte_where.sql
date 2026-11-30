@@ -25,11 +25,11 @@ agg$ as (
     from query$
     group by
         faculteit
-    order by
-        faculteit
 )
 
 select
     faculteit,
     count
 from agg$
+order by
+    agg$.faculteit

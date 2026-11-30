@@ -30,9 +30,3 @@ having
     and {{ condition }}
 {% endfor %}
 {% endif %}
-{% if agg.columns %}
-order by
-{% for item in agg.order_by %}
-    {{ item }}{{ ',' if not loop.last }}
-{% endfor %}
-{% endif %}

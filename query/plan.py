@@ -31,7 +31,7 @@ class Agg:
     measures: tuple[Measure, ...]
     grouping_sets: tuple[tuple[str, ...], ...] | None   # None: plain group by or cube
     cube: bool
-    order_by: tuple[str, ...]       # the default order of the result
+    order_by: tuple[str, ...]       # the default order of the result: columns of agg$
     having: tuple[str, ...]
     not_null: tuple[str, ...]       # conditions on `columns`; empty with keep_na
     labelled: bool                  # label NA and totals in the final select
@@ -230,6 +230,11 @@ def _grouping_sets(
 
 
 def _agg_order_by(columns: tuple[str, ...], totals: bool) -> tuple[str, ...]:
+    """
+    Default order of the result, as columns of agg$: the typed group columns
+    (not the labelled ones of the final select), with totals each preceded by
+    its grouping flag (`col$group`, total rows last).
+    """
     if not totals:
         return columns
-    return tuple(item for col in columns for item in (f'grouping({col})', col))
+    return tuple(item for col in columns for item in (f'{col}$group', col))

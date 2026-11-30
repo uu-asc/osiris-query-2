@@ -14,3 +14,9 @@ select
     {{ name }}{{ ',' if not loop.last }}
 {% endfor %}
 from {{ source }}
+{% if agg.order_by %}
+order by
+{% for item in agg.order_by %}
+    {{ source }}.{{ item }}{{ ',' if not loop.last }}
+{% endfor %}
+{% endif %}

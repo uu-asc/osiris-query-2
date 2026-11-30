@@ -31,13 +31,6 @@ agg$ as (
             (status_nominaal),
             ()
         )
-    order by
-        grouping(nateis),
-        nateis,
-        grouping(tarief_type),
-        tarief_type,
-        grouping(status_nominaal),
-        status_nominaal
 )
 
 select
@@ -58,3 +51,10 @@ select
     end status_nominaal,
     studentnummer
 from agg$
+order by
+    agg$.nateis$group,
+    agg$.nateis,
+    agg$.tarief_type$group,
+    agg$.tarief_type,
+    agg$.status_nominaal$group,
+    agg$.status_nominaal

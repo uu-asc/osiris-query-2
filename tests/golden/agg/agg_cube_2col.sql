@@ -21,11 +21,6 @@ agg$ as (
     from query$
     group by
         cube(faculteit, opleiding)
-    order by
-        grouping(faculteit),
-        faculteit,
-        grouping(opleiding),
-        opleiding
 )
 
 select
@@ -41,3 +36,8 @@ select
     end opleiding,
     count
 from agg$
+order by
+    agg$.faculteit$group,
+    agg$.faculteit,
+    agg$.opleiding$group,
+    agg$.opleiding

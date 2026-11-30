@@ -19,9 +19,6 @@ agg$ as (
     group by
         faculteit,
         opleiding
-    order by
-        faculteit,
-        opleiding
 )
 
 select
@@ -37,3 +34,6 @@ select
     end opleiding,
     count
 from agg$
+order by
+    agg$.faculteit,
+    agg$.opleiding

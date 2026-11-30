@@ -21,9 +21,6 @@ agg$ as (
             (faculteit),
             ()
         )
-    order by
-        grouping(faculteit),
-        faculteit
 )
 
 select
@@ -34,3 +31,6 @@ select
     end faculteit,
     count
 from agg$
+order by
+    agg$.faculteit$group,
+    agg$.faculteit

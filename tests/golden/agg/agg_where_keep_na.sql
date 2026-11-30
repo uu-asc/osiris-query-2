@@ -18,8 +18,6 @@ agg$ as (
     from query$
     group by
         faculteit
-    order by
-        faculteit
 )
 
 select
@@ -30,3 +28,5 @@ select
     end faculteit,
     count
 from agg$
+order by
+    agg$.faculteit

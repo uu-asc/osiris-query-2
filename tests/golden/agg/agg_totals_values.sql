@@ -26,11 +26,6 @@ agg$ as (
             (faculteit),
             ()
         )
-    order by
-        grouping(faculteit),
-        faculteit,
-        grouping(opleiding),
-        opleiding
 )
 
 select
@@ -47,3 +42,8 @@ select
     bedrag,
     studentnummer
 from agg$
+order by
+    agg$.faculteit$group,
+    agg$.faculteit,
+    agg$.opleiding$group,
+    agg$.opleiding

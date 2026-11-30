@@ -29,13 +29,6 @@ agg$ as (
             (vt_dt),
             ()
         )
-    order by
-        grouping(faculteit),
-        faculteit,
-        grouping(opleiding),
-        opleiding,
-        grouping(vt_dt),
-        vt_dt
 )
 
 select
@@ -56,3 +49,10 @@ select
     end vt_dt,
     count
 from agg$
+order by
+    agg$.faculteit$group,
+    agg$.faculteit,
+    agg$.opleiding$group,
+    agg$.opleiding,
+    agg$.vt_dt$group,
+    agg$.vt_dt

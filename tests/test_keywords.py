@@ -54,7 +54,7 @@ class PlanTest(unittest.TestCase):
         plan = WrapKeywords(aggfunc='count', columns='a', totals=True).normalise()
         self.assertEqual(plan.where, ('a is not null',))
         self.assertEqual(plan.agg.grouping_sets, (('a',), ()))
-        self.assertEqual(plan.agg.order_by, ('grouping(a)', 'a'))
+        self.assertEqual(plan.agg.order_by, ('a$group', 'a'))
 
     def test_cube(self) -> None:
         agg = WrapKeywords(aggfunc='count', columns=['a', 'b'], totals=True, cube_totals=True).normalise().agg
