@@ -1,2 +1,2 @@
--- KeywordError (keyword: None)
--- AGG: If any item in `values` is string, then `aggfunc` is required.
+-- KeywordError (keywords: aggfunc, values)
+-- If any item in `values` is string, then `aggfunc` is required.

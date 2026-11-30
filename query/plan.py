@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from query.errors import TemplateRaise
+from query.errors import InvalidKeyword
 
 if TYPE_CHECKING:
     from query.keywords import WrapKeywords
@@ -89,7 +89,7 @@ def _where(where: Any, extra: tuple[str, ...] = ()) -> list[str]:
     elif isinstance(where, tuple):
         conditions = list(where)
     else:
-        raise TemplateRaise('CTE: Cannot process the `where` clause. Supported types: str, list')
+        raise InvalidKeyword(('where',), 'Cannot process the `where` clause. Supported types: str, list')
     conditions.extend(extra)
     return conditions
 
@@ -104,7 +104,7 @@ def _select(select: Any) -> tuple[str, ...]:
         return tuple(f'{column} {alias}' if alias else str(column) for column, alias in select.items())
     if isinstance(select, (list, tuple)):
         return tuple(str(item) for item in select)
-    raise TemplateRaise('CTE: Cannot process the `select` clause. Supported types: str, list, dict')
+    raise InvalidKeyword(('select',), 'Cannot process the `select` clause. Supported types: str, list, dict')
 
 
 def _order_by(order_by: Any) -> tuple[str, ...]:
@@ -115,14 +115,14 @@ def _order_by(order_by: Any) -> tuple[str, ...]:
         return (order_by,)
     if isinstance(order_by, (list, tuple)):
         return tuple(str(item) for item in order_by)
-    raise TemplateRaise('CTE: Cannot process the `order_by` clause. Supported types: str, list')
+    raise InvalidKeyword(('order_by',), 'Cannot process the `order_by` clause. Supported types: str, list')
 
 
 # region agg keywords
 def _agg(kw: 'WrapKeywords') -> Agg:
     _check_aggfunc(kw.aggfunc, kw.values)
     if kw.cube_totals and kw.grouping_sets:
-        raise TemplateRaise('AGG: Cannot use both cube_totals and grouping_sets parameters')
+        raise InvalidKeyword(('cube_totals', 'grouping_sets'), 'Cannot use both cube_totals and grouping_sets parameters')
 
     columns = _items(kw.columns)
     totals = bool(kw.totals)
@@ -175,7 +175,7 @@ def _check_aggfunc(aggfunc: str | None, values: Any) -> None:
             elif isinstance(item, Mapping) and 'aggfunc' not in item:
                 message = 'If any item in `values` is a mapping, then mapping should contain `aggfunc` key or `aggfunc` should be set.'
     if message:
-        raise TemplateRaise(f'AGG: {message}')
+        raise InvalidKeyword(('aggfunc', 'values'), message)
 
 
 def _measures(

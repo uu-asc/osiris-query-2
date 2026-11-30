@@ -25,7 +25,7 @@ from query import compose
 from query.keywords import AGG_KEYWORDS, UTIL_KEYWORDS, WrapKeywords, docstring
 from query.config import CONFIG, get_paths_from_config
 from query import errors
-from query.errors import KeywordError, QueryNotFound, TemplateError, TemplateRaise
+from query.errors import InvalidKeyword, KeywordError, QueryNotFound, TemplateError, TemplateRaise
 
 
 SqlString: TypeAlias = str
@@ -460,9 +460,11 @@ def _template_error(e: Exception, query: Query) -> TemplateError:
 
 def _keyword_error(e: Exception, query: Query) -> KeywordError:
     """KeywordError for an exception raised in `wrap_sql` (or aggspec)."""
+    if isinstance(e, InvalidKeyword):
+        return KeywordError(query.name, keywords=e.keywords, message=e.message)
     if isinstance(e, aggspec.ValidationError):
-        return KeywordError(query.name, keyword='values', message=str(e))
-    return KeywordError(query.name, keyword=None, message=_message(e))
+        return KeywordError(query.name, keywords=('values',), message=str(e))
+    return KeywordError(query.name, keywords=(), message=_message(e))
 
 
 # region find sql

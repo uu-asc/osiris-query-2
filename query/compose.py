@@ -51,7 +51,7 @@ def compose(
     The wrapped query.
 
     Raises:
-    - TemplateRaise: A keyword is invalid.
+    - InvalidKeyword: A keyword is invalid.
     """
     plan = kw.normalise()
     stages = [

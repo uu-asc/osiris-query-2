@@ -1,14 +1,15 @@
 """
-Golden tests for the output of the aggregation wrapper (`utils/wrapper.sql`).
+Golden tests for the output of the wrap stages (`query.compose`).
 
 Every case in CASES is rendered through `Query.from_text(...).render(**kwargs)`
 and compared with `tests/golden/agg/<case>.sql`. Rendering at this level (and
 not at template level) keeps the references valid when the templates change.
 The references are the rendered SQL, byte for byte. A call that raises
-KeywordError is pinned as two comment lines with keyword and message.
+KeywordError is pinned as two comment lines with keywords and message.
 
-    python -m pytest tests/test_agg_golden.py                      compare
-    OQ2_UPDATE_GOLDEN=1 python -m pytest tests/test_agg_golden.py  (re)write
+    python -m unittest tests.test_agg_golden                       compare
+    OQ2_UPDATE_GOLDEN=1 python -m unittest tests.test_agg_golden   (re)write
+                                       (PowerShell: $env:OQ2_UPDATE_GOLDEN=1)
 
 After an update the change is reviewed in git. Needs the real sqlparse (the
 wrapper splits the query with it).
@@ -310,7 +311,7 @@ def render(case_: Case) -> str:
                 sql = query.render(**kwargs)
     except KeywordError as e:
         # a call that fails is pinned too (without the timestamp of str(e))
-        return f'-- KeywordError (keyword: {e.keyword})\n-- {e.message}\n'
+        return f'-- KeywordError (keywords: {", ".join(e.keywords)})\n-- {e.message}\n'
     return sql.text
 
 

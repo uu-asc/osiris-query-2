@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from query import aggspec
 from query.definition import (
@@ -10,7 +11,7 @@ from query.definition import (
     get_params,
     get_sql,
 )
-from query.errors import KeywordError, QueryNotFound, TemplateError
+from query.errors import InvalidKeyword, KeywordError, QueryNotFound, TemplateError
 
 
 FILES = {
@@ -138,18 +139,33 @@ class KeywordErrorTest(DefinitionErrorTest):
     def test_aggspec_validation(self) -> None:
         err = self.keyword_error(values=aggspec.count)
         self.assertEqual(err.query_name, 'plain')
-        self.assertEqual(err.keyword, 'values')
+        self.assertEqual(err.keywords, ('values',))
         self.assertIsInstance(err.__cause__, aggspec.ValidationError)
 
-    def test_raise_in_library_template(self) -> None:
+    def test_library_validation(self) -> None:
         err = self.keyword_error(values='a')
-        self.assertIsNone(err.keyword)
-        self.assertTrue(err.message.startswith('AGG: '))
-        self.assertIsInstance(err.__cause__, TemplateRaise)
+        self.assertEqual(err.keywords, ('aggfunc', 'values'))
+        self.assertEqual(err.message, 'If `values` is string, then `aggfunc` is required.')
+        self.assertIsInstance(err.__cause__, InvalidKeyword)
 
     def test_wrong_type_for_where(self) -> None:
         err = self.keyword_error(where=5)
-        self.assertTrue(err.message.startswith('CTE: '))
+        self.assertEqual(err.keywords, ('where',))
+        self.assertTrue(err.message.startswith('Cannot process the `where` clause.'))
+
+    def test_unexpected_error_has_no_keywords(self) -> None:
+        with mock.patch('query.compose.compose', side_effect=RuntimeError('boom')):
+            err = self.keyword_error(n=5)
+        self.assertEqual(err.keywords, ())
+        self.assertEqual(err.message, 'RuntimeError: boom')
+        self.assertNotIn('keyword', str(err).split('\n', 1)[1])
+
+    def test_str_names_the_keywords(self) -> None:
+        one = self.keyword_error(where=5)
+        two = self.keyword_error(aggfunc='count', columns='a', totals=True,
+                                 cube_totals=True, grouping_sets=['a'])
+        self.assertIn('\nkeyword: where\n', str(one))
+        self.assertIn('\nkeywords: cube_totals, grouping_sets\n', str(two))
 
     def test_render_traceback_hint_without_connection(self) -> None:
         err = self.keyword_error(values='a')

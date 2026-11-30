@@ -362,10 +362,24 @@ def sql_html(sql: str) -> str:
 
 class TemplateRaise(Exception):
     """
-    Raised by the `raise()` helper in templates, and by the library's own
-    keyword validation (`query.compose`). Internal: `get_sql` converts it to
-    KeywordError (library) or TemplateError (the user's own template).
+    Raised by the `raise()` helper in templates. Internal: `get_sql` converts
+    it to TemplateError.
     """
+
+
+class InvalidKeyword(Exception):
+    """
+    Raised by the validation of the library keywords (`query.plan`).
+    Internal: `Query.render` converts it to KeywordError.
+
+    - keywords: The keywords involved, in the order they are named.
+    - message: What went wrong.
+    """
+
+    def __init__(self, keywords: tuple[str, ...], message: str) -> None:
+        super().__init__(message)
+        self.keywords = keywords
+        self.message = message
 
 
 class _Displayable:
@@ -645,17 +659,18 @@ class QueryNotFound(_Displayable, OsirisQueryError):
 class KeywordError(_Displayable, OsirisQueryError):
     """
     Library keywords (where, select, values, totals, ...) were passed in an
-    invalid way. Raised from the library templates and aggspec; nothing was
+    invalid way. Raised from the keyword validation and aggspec; nothing was
     sent to the database.
 
     Fields:
     - query_name: Query path, or '<inline>' for inline SQL.
-    - keyword: The keyword involved, if known (e.g. 'values').
+    - keywords: The keywords involved (e.g. ('random', 'order_by')); empty
+      when unknown (an unexpected error while wrapping the query).
     - message: What went wrong.
     - raised_at: When the error occurred.
     """
     query_name: str
-    keyword: str | None
+    keywords: tuple[str, ...]
     message: str
     raised_at: datetime = field(default_factory=datetime.now)
 
@@ -663,19 +678,21 @@ class KeywordError(_Displayable, OsirisQueryError):
         super().__init__(self.message)
 
     def __repr__(self) -> str:
-        return f"KeywordError(query={self.query_name!r}, keyword={self.keyword!r})"
+        return f"KeywordError(query={self.query_name!r}, keywords={self.keywords!r})"
 
     def __str__(self) -> str:
         out = [f"KeywordError {self.query_name}  ({_timestamp(self.raised_at)})"]
-        if self.keyword:
-            out.append(f"keyword: {self.keyword}")
+        if self.keywords:
+            label = 'keyword' if len(self.keywords) == 1 else 'keywords'
+            out.append(f"{label}: {', '.join(self.keywords)}")
         out.append(self.message)
         return '\n'.join(out)
 
     def _repr_html_(self) -> str:
         title = [self.query_name]
-        if self.keyword:
-            title.append(f"keyword {self.keyword}")
+        if self.keywords:
+            label = 'keyword' if len(self.keywords) == 1 else 'keywords'
+            title.append(f"{label} {', '.join(self.keywords)}")
         return _render_html(
             'base.html.j2',
             e=self,

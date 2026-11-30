@@ -113,7 +113,7 @@ class WrapKeywords:
         The keywords as the structures the stages are rendered from.
 
         Raises:
-        - TemplateRaise: A keyword is invalid.
+        - InvalidKeyword: A keyword is invalid.
         """
         from query.plan import build_plan   # plan.py reads these fields
         return build_plan(self)
