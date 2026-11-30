@@ -53,7 +53,5 @@ order by
     agg$.niveau desc,
     agg$.faculteit$group,
     agg$.faculteit,
-    agg$.niveau$group,
-    agg$.niveau,
     agg$.vt_dt$group,
     agg$.vt_dt

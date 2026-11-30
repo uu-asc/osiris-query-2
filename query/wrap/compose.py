@@ -1,7 +1,9 @@
 """
 Composition of the wrapped query: the user's query becomes the first CTE
 (`cte$`), the stages the keywords ask for follow (`query$`, `agg$`), and a final
-select ends the statement.
+select ends the statement. `query$` is there only when there are conditions
+(`where`, or the not-null conditions of agg); without it the next stage reads
+from the source directly.
 
     with <the query's own CTEs>,
 
@@ -55,10 +57,11 @@ def compose(
     - InvalidKeyword: A keyword is invalid.
     """
     plan = kw.normalise()
-    stages = [
-        ('cte$', main_statement),
-        ('query$', _render(env, 'filter', source=plan.source, where=plan.where)),
-    ]
+    stages = [('cte$', main_statement)]
+    source = plan.source
+    if plan.where:
+        stages.append(('query$', _render(env, 'filter', source=source, where=plan.where)))
+        source = 'query$'
     # order and limit apply to the result: in the final select
     order_by = [dialect.random_order()] if plan.random else list(plan.order_by)
     limit = dialect.limit(plan.n) if plan.n else None
@@ -66,13 +69,13 @@ def compose(
     if agg is None:
         final = _render(
             env, 'select',
-            source='query$', select=plan.select, distinct=plan.distinct,
+            source=source, select=plan.select, distinct=plan.distinct,
             order_by=order_by, limit=limit,
         )
     else:
         stages.append((AGG_STAGE, _render(
             env, 'agg',
-            source='query$',
+            source=source,
             agg=agg,
             measures=[dialect.measure(m) for m in agg.measures],
         )))

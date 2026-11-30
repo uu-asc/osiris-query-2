@@ -3,15 +3,10 @@ with cte$ as (
     from studenten
 ),
 
-query$ as (
-    select *
-    from cte$
-),
-
 agg$ as (
     select
         sum(bedrag) bedrag
-    from query$
+    from cte$
 )
 
 select

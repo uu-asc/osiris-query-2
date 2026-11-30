@@ -228,7 +228,7 @@ class AggOrderByTest(unittest.TestCase):
     def test_bare_group_column_becomes_flag_and_typed_column(self) -> None:
         self.assertEqual(
             self.order(columns=['a', 'b'], totals=True, order_by='B desc'),
-            ('agg$.b$group', 'agg$.b desc', 'agg$.a$group', 'agg$.a', 'agg$.b$group', 'agg$.b'))
+            ('agg$.b$group', 'agg$.b desc', 'agg$.a$group', 'agg$.a'))
 
     def test_other_items_unchanged(self) -> None:
         self.assertEqual(

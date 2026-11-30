@@ -19,8 +19,7 @@ agg$ as (
     group by
         faculteit
     having
-        1 = 1
-        and count(*) > 5
+        count(*) > 5
         and count(*) < 100
 )
 

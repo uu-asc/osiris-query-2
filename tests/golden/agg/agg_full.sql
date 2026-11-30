@@ -33,8 +33,7 @@ agg$ as (
             ()
         )
     having
-        1 = 1
-        and sum(bedrag) > 0
+        sum(bedrag) > 0
         and count(*) > 1
 )
 

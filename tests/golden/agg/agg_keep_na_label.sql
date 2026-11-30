@@ -3,11 +3,6 @@ with cte$ as (
     from studenten
 ),
 
-query$ as (
-    select *
-    from cte$
-),
-
 agg$ as (
     select
         faculteit,
@@ -15,7 +10,7 @@ agg$ as (
         opleiding,
         grouping(opleiding) opleiding$group,
         count(*) count
-    from query$
+    from cte$
     group by
         faculteit,
         opleiding

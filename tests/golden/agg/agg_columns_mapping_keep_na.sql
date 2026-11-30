@@ -3,11 +3,6 @@ with cte$ as (
     from studenten
 ),
 
-query$ as (
-    select *
-    from cte$
-),
-
 agg$ as (
     select
         upper(faculteit) faculteit,
@@ -17,7 +12,7 @@ agg$ as (
         vt_dt,
         grouping(vt_dt) vt_dt$group,
         count(*) count
-    from query$
+    from cte$
     group by
         upper(faculteit),
         substr(opleiding, 1, 3),

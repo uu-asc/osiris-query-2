@@ -25,8 +25,7 @@ group by
 {% endif %}
 {% if agg.having %}
 having
-    1 = 1
 {% for condition in agg.having %}
-    and {{ condition }}
+    {{ 'and ' if not loop.first }}{{ condition }}
 {% endfor %}
 {% endif %}

@@ -45,7 +45,5 @@ order by
     agg$.opleiding desc,
     count desc,
     agg$.faculteit$group,
-    agg$.faculteit,
-    agg$.opleiding$group,
-    agg$.opleiding
+    agg$.faculteit
 fetch first 20 rows only

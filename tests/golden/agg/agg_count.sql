@@ -3,15 +3,10 @@ with cte$ as (
     from studenten
 ),
 
-query$ as (
-    select *
-    from cte$
-),
-
 agg$ as (
     select
         count(*) count
-    from query$
+    from cte$
 )
 
 select

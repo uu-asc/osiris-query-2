@@ -3,9 +3,6 @@ Normalisation of the wrap keywords (`query.wrap.keywords.WrapKeywords`): coercio
 validation and derived structures (not-null conditions, grouping sets). The
 result is a `Plan`: finished data without SQL fragments of a dialect; those
 come from `query.wrap.dialect` when the stages are rendered.
-
-Known bug reproduced on purpose until its fix (number as in the design spec
-"agg revisit"): 11.
 """
 import re
 from collections.abc import Mapping
@@ -454,18 +451,22 @@ def _agg_order_by(
     columns of the final select (to which an unqualified name would refer):
     a bare group column (optionally asc/desc) becomes its grouping flag plus
     the typed column, so total rows come last. Other items (measures,
-    expressions) are kept as given.
+    expressions) are kept as given. The default order leaves out the group
+    columns already sorted on this way.
     """
     lookup = {col.lower(): col for col in columns}
     items: list[str] = []
+    done: set[str] = set()
     for item in order_by:
         m = _BARE_NAME.fullmatch(item.strip())
         if m and m[1].lower() in lookup:
             col = lookup[m[1].lower()]
+            done.add(col)
             items += [f'{AGG_STAGE}.{col}$group', f'{AGG_STAGE}.{col}{m[2] or ""}']
         else:
             items.append(item)
-    return (*items, *_default_order(columns, totals))
+    rest = tuple(col for col in columns if col not in done)
+    return (*items, *_default_order(rest, totals))
 
 
 def _default_order(columns: tuple[str, ...], totals: bool) -> tuple[str, ...]:

@@ -7,16 +7,11 @@ with s as (
 cte$ as (
     select *
     from s
-),
-
-query$ as (
-    select *
-    from cte$
 )
 
 select
     faculteit,
     opleiding
-from query$
+from cte$
 order by
     faculteit

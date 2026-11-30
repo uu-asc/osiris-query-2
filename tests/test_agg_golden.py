@@ -134,6 +134,7 @@ case('cte_all', PLAIN,                         # bug 16 (fixed): n after the ord
 case('cte_base_cte', WITH_CTE, where="status = 'actief'", n=10)
 case('cte_base_cte_select', WITH_CTE, select=['faculteit', 'opleiding'], order_by='faculteit')
 case('cte_base_cte_keyword', WITH_CTE, cte='s', where="status = 'actief'")
+case('cte_base_cte_keyword_no_where', WITH_CTE, cte='s', n=5)
 case('cte_leading_comment', COMMENTED, where="status = 'actief'")
 
 # agg: result shape (aggfunc, values, columns)
