@@ -1,0 +1,2 @@
+-- KeywordError (keywords: totals)
+-- `totals` takes True, False, 'cube' or 'grand', not 'rollup'.

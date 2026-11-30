@@ -1,0 +1,2 @@
+-- KeywordError (keywords: totals)
+-- `totals` takes True, False, 'cube' or 'grand'. For totals over some columns, pass `grouping_sets` (e.g. from `totals_spec`).

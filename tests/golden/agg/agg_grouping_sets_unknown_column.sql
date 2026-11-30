@@ -1,0 +1,2 @@
+-- KeywordError (keywords: grouping_sets, columns)
+-- Grouping set (faculteit, opleiding): opleiding not in `columns`.

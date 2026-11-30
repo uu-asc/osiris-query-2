@@ -10,7 +10,7 @@ structures the stages are rendered from (`query.plan`). `DOCSTRING` for
 import types
 from dataclasses import MISSING, dataclass, field, fields
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Union, get_args, get_origin
+from typing import TYPE_CHECKING, Any, Literal, Union, get_args, get_origin
 
 from query.aggspec import AggregationBuilder
 
@@ -100,18 +100,21 @@ class WrapKeywords:
         default=False)
     label_na: str = _kw(
         'AGG', 'Label for null/NA values.', default='<NA>', shared=True)
-    totals: bool = _kw(
+    totals: bool | Literal['cube', 'grand'] | None = _kw(
         'AGG',
-        'Add totals.\n'
-        'When True, uses hierarchical totals by default.',
-        default=False)
+        'Add total rows.\n'
+        'True: subtotals at every level of `columns` and a grand total.\n'
+        "'cube': totals for every combination of `columns`.\n"
+        "'grand': a grand total only.\n"
+        'False cannot be combined with `grouping_sets` or `cube_totals`.')
     grouping_sets: list[str | list[str]] | None = _kw(
         'AGG',
-        'Custom grouping sets for totals. Overrides default hierarchical behavior.')
+        'Explicit grouping sets, each a list of columns from `columns`;\n'
+        'a string is a set of one column, () the grand total. Adds totals;\n'
+        "cannot be combined with `totals='cube'` / `'grand'` or `cube_totals`.")
     cube_totals: bool = _kw(
         'AGG',
-        'Use cube() for all possible combinations of totals.\n'
-        'Cannot be used with grouping_sets.',
+        "Same as `totals='cube'` (kept for existing calls).",
         default=False)
     label_totals: str = _kw(
         'AGG', 'What label to use for total rows.', default='Total', shared=True)
@@ -159,6 +162,8 @@ def _type_text(annotation: Any, top: bool = False) -> str:
     if origin is None:
         return getattr(annotation, '__name__', str(annotation))
     args = get_args(annotation)
+    if origin is Literal:
+        return ' | '.join(repr(a) for a in args)
     if origin is types.UnionType or origin is Union:
         if top:
             args = tuple(a for a in args if a is not type(None))

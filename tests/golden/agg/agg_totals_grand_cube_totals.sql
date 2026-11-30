@@ -1,0 +1,2 @@
+-- KeywordError (keywords: totals, cube_totals)
+-- `totals='grand'` cannot be combined with `cube_totals`.

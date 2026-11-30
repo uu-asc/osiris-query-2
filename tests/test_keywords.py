@@ -1,5 +1,6 @@
 import unittest
 from dataclasses import fields
+from typing import Literal
 
 from query import keywords
 from query.dialect import ORACLE
@@ -40,6 +41,7 @@ class WrapKeywordsTest(unittest.TestCase):
         self.assertEqual(type_text(str | list[str] | None), 'str | list[str]')
         self.assertEqual(type_text(dict[str, str | None] | None), 'dict[str, str | None]')
         self.assertEqual(type_text(bool), 'bool')
+        self.assertEqual(type_text(bool | Literal['x', 'y'] | None), "bool | 'x' | 'y'")
 
 
 class PlanTest(unittest.TestCase):
@@ -53,6 +55,53 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(plan.where, ('a is not null',))
         self.assertEqual(plan.agg.grouping_sets, (('a',), ()))
         self.assertEqual(plan.order_by, ('agg$.a$group', 'agg$.a'))
+
+    def test_totals_forms(self) -> None:
+        base = {'aggfunc': 'count', 'columns': ['a', 'b']}
+        cases = [
+            ({}, False, False, None),
+            ({'totals': False}, False, False, None),
+            ({'totals': True}, True, False, (('a', 'b'), ('a',), ())),
+            ({'totals': 'cube'}, True, True, None),
+            ({'cube_totals': True}, True, True, None),
+            ({'totals': True, 'cube_totals': True}, True, True, None),
+            ({'totals': 'cube', 'cube_totals': True}, True, True, None),
+            ({'totals': 'grand'}, True, False, (('a', 'b'), ())),
+            ({'grouping_sets': [('a',), ()]}, True, False, (('a',), ())),
+            ({'totals': True, 'grouping_sets': ['A', ()]}, True, False, (('A',), ())),
+        ]
+        for kwargs, totals, cube, sets in cases:
+            with self.subTest(**kwargs):
+                agg = WrapKeywords(**base, **kwargs).normalise().agg
+                self.assertEqual(agg.totals, totals)
+                self.assertEqual(agg.labelled, totals)
+                self.assertEqual(agg.cube, cube)
+                self.assertEqual(agg.grouping_sets, sets)
+
+    def test_totals_order(self) -> None:
+        # every form of totals sorts total rows last
+        for kwargs in ({'totals': 'grand'}, {'grouping_sets': ['a', ()]}, {'cube_totals': True}):
+            with self.subTest(**kwargs):
+                plan = WrapKeywords(aggfunc='count', columns='a', **kwargs).normalise()
+                self.assertEqual(plan.order_by, ('agg$.a$group', 'agg$.a'))
+
+    def test_totals_errors(self) -> None:
+        base = {'aggfunc': 'count', 'columns': 'a'}
+        cases = [
+            ({'totals': 'rollup'}, ('totals',)),
+            ({'totals': ['a']}, ('totals',)),
+            ({'totals': False, 'grouping_sets': ['a']}, ('totals', 'grouping_sets')),
+            ({'totals': False, 'cube_totals': True}, ('totals', 'cube_totals')),
+            ({'totals': 'grand', 'cube_totals': True}, ('totals', 'cube_totals')),
+            ({'totals': 'cube', 'grouping_sets': ['a']}, ('totals', 'grouping_sets')),
+            ({'totals': 'grand', 'grouping_sets': ['a']}, ('totals', 'grouping_sets')),
+            ({'cube_totals': True, 'grouping_sets': ['a']}, ('cube_totals', 'grouping_sets')),
+            ({'grouping_sets': [('a', 'b')]}, ('grouping_sets', 'columns')),
+        ]
+        for kwargs, keywords in cases:
+            with self.subTest(**kwargs), self.assertRaises(InvalidKeyword) as cm:
+                WrapKeywords(**base, **kwargs).normalise()
+            self.assertEqual(cm.exception.keywords, keywords)
 
     def test_cube(self) -> None:
         agg = WrapKeywords(aggfunc='count', columns=['a', 'b'], totals=True, cube_totals=True).normalise().agg

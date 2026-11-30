@@ -20,15 +20,28 @@ agg$ as (
         count(*) count
     from query$
     group by
-        faculteit,
-        opleiding
+        grouping sets (
+            (faculteit, opleiding),
+            (faculteit),
+            ()
+        )
 )
 
 select
-    faculteit,
-    opleiding,
+    case
+        when faculteit is not null then to_char(faculteit)
+        when faculteit$group = 0 then '<NA>'
+        else 'Total'
+    end faculteit,
+    case
+        when opleiding is not null then to_char(opleiding)
+        when opleiding$group = 0 then '<NA>'
+        else 'Total'
+    end opleiding,
     count
 from agg$
 order by
+    agg$.faculteit$group,
     agg$.faculteit,
+    agg$.opleiding$group,
     agg$.opleiding

@@ -1,0 +1,2 @@
+-- KeywordError (keywords: totals, cube_totals)
+-- `totals=False` cannot be combined with `cube_totals`: they add totals.

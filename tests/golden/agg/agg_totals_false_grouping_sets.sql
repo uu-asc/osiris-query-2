@@ -1,0 +1,2 @@
+-- KeywordError (keywords: totals, grouping_sets)
+-- `totals=False` cannot be combined with `grouping_sets`: they add totals.

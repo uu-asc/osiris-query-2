@@ -233,6 +233,24 @@ case('agg_grouping_sets', PLAIN,
 case('agg_grouping_sets_strings', PLAIN,
      aggfunc='count', columns=['faculteit', 'opleiding'], totals=True,
      grouping_sets=[('faculteit', 'opleiding'), 'faculteit', ()])
+case('agg_totals_cube', PLAIN,
+     aggfunc='count', columns=['faculteit', 'opleiding'], totals='cube')
+case('agg_totals_grand', PLAIN,
+     aggfunc='count', columns=['faculteit', 'opleiding'], totals='grand')
+case('agg_totals_invalid_string', PLAIN,             # error
+     aggfunc='count', columns=['faculteit'], totals='rollup')
+case('agg_totals_list', PLAIN,                       # error, points to totals_spec
+     aggfunc='count', columns=['faculteit', 'opleiding'], totals=['opleiding'])
+case('agg_totals_false_grouping_sets', PLAIN,        # error
+     aggfunc='count', columns=['faculteit'], totals=False, grouping_sets=[('faculteit',), ()])
+case('agg_totals_false_cube_totals', PLAIN,          # error
+     aggfunc='count', columns=['faculteit'], totals=False, cube_totals=True)
+case('agg_totals_grand_cube_totals', PLAIN,          # error
+     aggfunc='count', columns=['faculteit'], totals='grand', cube_totals=True)
+case('agg_totals_cube_grouping_sets', PLAIN,         # error
+     aggfunc='count', columns=['faculteit'], totals='cube', grouping_sets=[('faculteit',), ()])
+case('agg_grouping_sets_unknown_column', PLAIN,      # error: opleiding not in columns
+     aggfunc='count', columns=['faculteit'], grouping_sets=[('faculteit', 'opleiding'), ()])
 
 # agg: everything at once
 case('agg_full', WITH_CTE,
@@ -297,9 +315,10 @@ case('bug08_columns_only', PLAIN, columns=['faculteit'])                 # fixed
 case('bug08_columns_with_where', PLAIN,        # fixed: error
      columns=['faculteit'], where="status = 'actief'")
 case('bug09_aggfunc_without_values', PLAIN, aggfunc='sum', columns=['faculteit'])   # fixed: error
-case('bug11_grouping_sets_without_totals', PLAIN,        # ignored: plain group by
-     aggfunc='count', columns=['faculteit', 'opleiding'], grouping_sets=[('faculteit',), ()])
-case('bug11_cube_totals_without_totals', PLAIN,          # same for cube_totals
+case('bug11_grouping_sets_without_totals', PLAIN,        # fixed: implies totals
+     aggfunc='count', columns=['faculteit', 'opleiding'],
+     grouping_sets=[('faculteit', 'opleiding'), ('faculteit',), ()])
+case('bug11_cube_totals_without_totals', PLAIN,          # fixed: same for cube_totals
      aggfunc='count', columns=['faculteit', 'opleiding'], cube_totals=True)
 case('bug12_random_and_order_by', PLAIN, random=True, order_by='faculteit')   # fixed: error
 # fixed: a single mapping or builder as `values`, without call-level

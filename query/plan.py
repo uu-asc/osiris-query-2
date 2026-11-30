@@ -10,7 +10,7 @@ Known bug reproduced on purpose until its fix (number as in the design spec
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from query.errors import InvalidKeyword
 from query.keywords import AGG_ONLY
@@ -42,6 +42,11 @@ class Agg:
     labelled: bool                  # label NA and totals in the final select
     label_na: str
     label_totals: str
+
+    @property
+    def totals(self) -> bool:
+        """Whether the result has total rows (any form of totals)."""
+        return self.cube or self.grouping_sets is not None
 
 
 @dataclass(frozen=True)
@@ -82,7 +87,7 @@ def build_plan(kw: 'WrapKeywords') -> Plan:
         where = _where(kw.where, extra=agg.not_null)
         select = ()
         order_by = () if kw.random else _agg_order_by(
-            _order_by(kw.order_by), agg.columns, bool(kw.totals))
+            _order_by(kw.order_by), agg.columns, agg.totals)
     else:
         agg = None
         where = _where(kw.where)
@@ -150,26 +155,67 @@ def _order_by(order_by: Any) -> tuple[str, ...]:
 # region agg keywords
 def _agg(kw: 'WrapKeywords') -> Agg:
     _check_aggfunc(kw.aggfunc, kw.values)
-    if kw.cube_totals and kw.grouping_sets:
-        raise InvalidKeyword(('cube_totals', 'grouping_sets'), 'Cannot use both cube_totals and grouping_sets parameters')
-
     columns = _items(kw.columns)
-    totals = bool(kw.totals)
-    cube = totals and bool(kw.cube_totals)
+    form = _totals_form(kw.totals, kw.cube_totals, kw.grouping_sets)
+    grouping_sets = _grouping_sets(columns, form, kw.grouping_sets)
     return Agg(
         columns=columns,
         measures=_measures(
             kw.aggfunc, kw.values, kw.distinct,
             kw.label_val,
         ),
-        grouping_sets=None if cube else _grouping_sets(columns, totals, kw.grouping_sets),
-        cube=cube,
+        grouping_sets=grouping_sets,
+        cube=form == 'cube',
         having=_items(kw.having),
         not_null=() if kw.keep_na else tuple(f'{col} is not null' for col in columns),
-        labelled=bool(totals or kw.keep_na),
+        labelled=bool(form or kw.keep_na),
         label_na=kw.label_na,
         label_totals=kw.label_totals,
     )
+
+
+TotalsForm = Literal['hierarchy', 'cube', 'grand', 'sets']
+
+
+def _totals_form(totals: Any, cube_totals: Any, grouping_sets: Any) -> TotalsForm | None:
+    """
+    The form of totals named by `totals`, `cube_totals` and `grouping_sets`;
+    None without totals. `grouping_sets` and `cube_totals` imply totals;
+    naming two different forms raises, so does `totals=False` with either.
+    """
+    if isinstance(totals, (list, tuple)):
+        raise InvalidKeyword(
+            ('totals',),
+            "`totals` takes True, False, 'cube' or 'grand'. For totals over "
+            'some columns, pass `grouping_sets` (e.g. from `totals_spec`).')
+    if not (totals is None or isinstance(totals, bool) or totals in ('cube', 'grand')):
+        raise InvalidKeyword(
+            ('totals',), f"`totals` takes True, False, 'cube' or 'grand', not {totals!r}.")
+    if cube_totals and grouping_sets:
+        raise InvalidKeyword(
+            ('cube_totals', 'grouping_sets'), 'Cannot use both cube_totals and grouping_sets parameters')
+    others = tuple(name for name, value in (
+        ('cube_totals', cube_totals), ('grouping_sets', grouping_sets)) if value)
+    if totals is False and others:
+        names = ' or '.join(f'`{name}`' for name in others)
+        raise InvalidKeyword(
+            ('totals', *others), f'`totals=False` cannot be combined with {names}: they add totals.')
+    if totals == 'grand' and cube_totals:
+        raise InvalidKeyword(
+            ('totals', 'cube_totals'), "`totals='grand'` cannot be combined with `cube_totals`.")
+    if totals in ('cube', 'grand') and grouping_sets:
+        raise InvalidKeyword(
+            ('totals', 'grouping_sets'),
+            f"`totals={totals!r}` cannot be combined with `grouping_sets`.")
+    if grouping_sets:
+        return 'sets'
+    if cube_totals or totals == 'cube':
+        return 'cube'
+    if totals == 'grand':
+        return 'grand'
+    if totals:
+        return 'hierarchy'
+    return None
 
 
 def _items(value: Any) -> tuple[str, ...]:
@@ -244,25 +290,35 @@ def _measure_from_mapping(aggfunc: str | None, item: Mapping[str, Any]) -> Measu
 
 def _grouping_sets(
     columns: tuple[str, ...],
-    totals: bool,
+    form: TotalsForm | None,
     grouping_sets: Any,
 ) -> tuple[tuple[str, ...], ...] | None:
     """
-    Grouping sets for totals; None for a plain group by. A string is one set
-    of one column. Known flaw, kept until its fix: `grouping_sets` is ignored
-    without `totals` (11).
+    Grouping sets for totals; None for a plain group by or cube. A string in
+    `grouping_sets` is one set of one column; every column of a set must be
+    in `columns`.
     """
-    if not totals:
+    if form == 'hierarchy':
+        # all columns, then one fewer, ..., grand total
+        return tuple(columns[:i] for i in range(len(columns), -1, -1))
+    if form == 'grand':
+        return (columns, ())
+    if form != 'sets':
         return None
     if isinstance(grouping_sets, str):
         grouping_sets = [grouping_sets]
-    if grouping_sets:
-        return tuple(
-            (gs,) if isinstance(gs, str) else tuple(map(str, gs))
-            for gs in grouping_sets
-        )
-    # hierarchical: all columns, then one fewer, ..., grand total
-    return tuple(columns[:i] for i in range(len(columns), -1, -1))
+    sets = tuple(
+        (gs,) if isinstance(gs, str) else tuple(map(str, gs))
+        for gs in grouping_sets
+    )
+    known = {col.lower() for col in columns}
+    for gs in sets:
+        unknown = [col for col in gs if col.lower() not in known]
+        if unknown:
+            raise InvalidKeyword(
+                ('grouping_sets', 'columns'),
+                f'Grouping set ({", ".join(gs)}): {", ".join(unknown)} not in `columns`.')
+    return sets
 
 
 # An order item that is a bare name, optionally with a direction.
