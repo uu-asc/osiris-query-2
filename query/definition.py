@@ -1,6 +1,7 @@
 import difflib
 import re
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from types import TracebackType
 from typing import Any, TypeAlias
@@ -26,6 +27,7 @@ from query.wrap import aggspec
 from query.wrap import compose
 from query.wrap.keywords import TRIGGERS, WrapKeywords, docstring
 from query.config import CONFIG, get_paths_from_config
+from query.params.meta import QueryMeta, read_meta
 from query import errors
 from query.errors import InvalidKeyword, KeywordError, QueryNotFound, TemplateError, TemplateRaise
 
@@ -183,6 +185,14 @@ class Query:
     def params(self) -> set[str]:
         """Template variables of the query (not following `{% include %}`)."""
         return meta.find_undeclared_variables(self.env.parse(self.text))
+
+    @cached_property
+    def meta(self) -> QueryMeta | None:
+        """
+        The meta block (`{# meta ... #}` first in the file); None if there
+        is none or it is not valid TOML. Issues in the block: `read_meta`.
+        """
+        return read_meta(self.text)[0]
 
     def render(self, **params) -> 'SQL':
         """
