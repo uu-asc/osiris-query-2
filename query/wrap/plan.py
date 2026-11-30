@@ -36,13 +36,24 @@ class Measure:
 
 
 @dataclass(frozen=True)
+class GroupColumn:
+    expr: str               # what is grouped on (a column or an expression)
+    name: str               # name in the result
+
+    @property
+    def select(self) -> str:
+        """The select item of the agg stage: the expression with its name."""
+        return self.expr if self.expr == self.name else f'{self.expr} {self.name}'
+
+
+@dataclass(frozen=True)
 class Agg:
-    columns: tuple[str, ...]
+    columns: tuple[GroupColumn, ...]
     measures: tuple[Measure, ...]
-    grouping_sets: tuple[tuple[str, ...], ...] | None   # None: plain group by or cube
+    grouping_sets: tuple[tuple[str, ...], ...] | None   # expressions; None: plain group by or cube
     cube: bool
     having: tuple[str, ...]
-    not_null: tuple[str, ...]       # conditions on `columns`; empty with keep_na
+    not_null: tuple[str, ...]       # conditions on the group expressions; empty with keep_na
     labelled: bool                  # label NA and totals in the final select
     label_na: str
     label_totals: str
@@ -51,6 +62,11 @@ class Agg:
     def totals(self) -> bool:
         """Whether the result has total rows (any form of totals)."""
         return self.cube or self.grouping_sets is not None
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Names of the group columns in the result."""
+        return tuple(column.name for column in self.columns)
 
 
 @dataclass(frozen=True)
@@ -86,12 +102,13 @@ def build_plan(kw: 'WrapKeywords') -> Plan:
             raise InvalidKeyword(
                 ('select',),
                 '`select` cannot be used when aggregating: the result has the group '
-                'columns and the measures.')
+                'columns and the measures. To rename group columns, pass `columns` '
+                'as a mapping.')
         agg = _agg(kw)
         where = _where(kw.where, extra=agg.not_null)
         select = ()
         order_by = () if kw.random else _agg_order_by(
-            _order_by(kw.order_by), agg.columns, agg.totals)
+            _order_by(kw.order_by), agg.names, agg.totals)
     else:
         agg = None
         where = _where(kw.where)
@@ -159,7 +176,7 @@ def _order_by(order_by: Any) -> tuple[str, ...]:
 # region agg keywords
 def _agg(kw: 'WrapKeywords') -> Agg:
     _check_aggfunc(kw.aggfunc, kw.values)
-    columns = _items(kw.columns)
+    columns = _group_columns(kw.columns)
     form = _totals_form(kw.totals, kw.cube_totals, kw.grouping_sets)
     grouping_sets = _grouping_sets(columns, form, kw.grouping_sets)
     return Agg(
@@ -171,7 +188,7 @@ def _agg(kw: 'WrapKeywords') -> Agg:
         grouping_sets=grouping_sets,
         cube=form == 'cube',
         having=_items(kw.having),
-        not_null=() if kw.keep_na else tuple(f'{col} is not null' for col in columns),
+        not_null=() if kw.keep_na else tuple(f'{col.expr} is not null' for col in columns),
         labelled=bool(form or kw.keep_na),
         label_na=kw.label_na,
         label_totals=kw.label_totals,
@@ -220,6 +237,44 @@ def _totals_form(totals: Any, cube_totals: Any, grouping_sets: Any) -> TotalsFor
     if totals:
         return 'hierarchy'
     return None
+
+
+# A name in the result: also used as `<name>$group` and qualified as `agg$.<name>`.
+_NAME = re.compile(r'\w+')
+
+
+def _group_columns(columns: Any) -> tuple[GroupColumn, ...]:
+    """
+    `columns` (str, list of str, or mapping expression -> name; None keeps
+    the expression as name) as group columns. Names must be plain
+    identifiers and unique (case-insensitive).
+    """
+    if isinstance(columns, Mapping):
+        pairs = [(str(expr), str(expr) if name is None else str(name)) for expr, name in columns.items()]
+    else:
+        pairs = [(col, col) for col in map(str, _items(columns))]
+    seen: set[str] = set()
+    for expr, name in pairs:
+        if not _NAME.fullmatch(name):
+            hint = (' Give it a name: columns={%r: <name>}.' % expr) if expr == name else ''
+            raise InvalidKeyword(
+                ('columns',),
+                f'{name!r} cannot be the name of a group column: use a plain name '
+                f'(letters, digits, _).{hint}')
+        if name.lower() in seen:
+            raise InvalidKeyword(('columns',), f'Group column name {name!r} occurs more than once.')
+        seen.add(name.lower())
+    return tuple(GroupColumn(expr, name) for expr, name in pairs)
+
+
+def group_names(columns: Any) -> str | list[str] | None:
+    """
+    Names of the group columns in the result, for `execute_query`'s default
+    `index_col`: a string stays a string, a mapping gives its names.
+    """
+    if not columns or isinstance(columns, str):
+        return columns or None
+    return [column.name for column in _group_columns(columns)]
 
 
 def _items(value: Any) -> tuple[str, ...]:
@@ -347,20 +402,22 @@ def _listagg(
 
 
 def _grouping_sets(
-    columns: tuple[str, ...],
+    columns: tuple[GroupColumn, ...],
     form: TotalsForm | None,
     grouping_sets: Any,
 ) -> tuple[tuple[str, ...], ...] | None:
     """
-    Grouping sets for totals; None for a plain group by or cube. A string in
-    `grouping_sets` is one set of one column; every column of a set must be
-    in `columns`.
+    Grouping sets for totals, as group expressions; None for a plain group by
+    or cube. `grouping_sets` names group columns by their name in the result;
+    a string is one set of one column; every column of a set must be in
+    `columns`.
     """
+    exprs = tuple(col.expr for col in columns)
     if form == 'hierarchy':
         # all columns, then one fewer, ..., grand total
-        return tuple(columns[:i] for i in range(len(columns), -1, -1))
+        return tuple(exprs[:i] for i in range(len(exprs), -1, -1))
     if form == 'grand':
-        return (columns, ())
+        return (exprs, ())
     if form != 'sets':
         return None
     if isinstance(grouping_sets, str):
@@ -369,14 +426,17 @@ def _grouping_sets(
         (gs,) if isinstance(gs, str) else tuple(map(str, gs))
         for gs in grouping_sets
     )
-    known = {col.lower() for col in columns}
+    known = {col.name.lower(): col.expr for col in columns}
     for gs in sets:
         unknown = [col for col in gs if col.lower() not in known]
         if unknown:
+            # with renamed columns, say that sets use the names
+            names = (f' Sets use the names in the result: {", ".join(c.name for c in columns)}.'
+                     if any(c.expr != c.name for c in columns) else '')
             raise InvalidKeyword(
                 ('grouping_sets', 'columns'),
-                f'Grouping set ({", ".join(gs)}): {", ".join(unknown)} not in `columns`.')
-    return sets
+                f'Grouping set ({", ".join(gs)}): {", ".join(unknown)} not in `columns`.{names}')
+    return tuple(tuple(known[col.lower()] for col in gs) for gs in sets)
 
 
 # An order item that is a bare name, optionally with a direction.

@@ -6,7 +6,7 @@ from query.wrap import keywords
 from query.wrap.dialect import ORACLE
 from query.errors import InvalidKeyword
 from query.wrap.keywords import AGG_ONLY, NAMES, TRIGGERS, WrapKeywords, docstring, type_text
-from query.wrap.plan import Measure
+from query.wrap.plan import GroupColumn, Measure, group_names
 
 
 class WrapKeywordsTest(unittest.TestCase):
@@ -70,7 +70,8 @@ class PlanTest(unittest.TestCase):
             ({'totals': 'cube', 'cube_totals': True}, True, True, None),
             ({'totals': 'grand'}, True, False, (('a', 'b'), ())),
             ({'grouping_sets': [('a',), ()]}, True, False, (('a',), ())),
-            ({'totals': True, 'grouping_sets': ['A', ()]}, True, False, (('A',), ())),
+            # names in sets match case-insensitively and render as the group expression
+            ({'totals': True, 'grouping_sets': ['A', ()]}, True, False, (('a',), ())),
         ]
         for kwargs, totals, cube, sets in cases:
             with self.subTest(**kwargs):
@@ -133,6 +134,56 @@ class DialectTest(unittest.TestCase):
         self.assertEqual(ORACLE.limit(10), 'fetch first 10 rows only')
         self.assertEqual(ORACLE.to_text('a'), 'to_char(a)')
 
+
+
+class ColumnsMappingTest(unittest.TestCase):
+    COLUMNS = {'extract(year from datum)': 'jaar', 'faculteit': 'fac', 'opleiding': None}
+
+    def test_expressions_and_names(self) -> None:
+        plan = WrapKeywords(aggfunc='count', columns=self.COLUMNS).normalise()
+        self.assertEqual(plan.agg.columns, (
+            GroupColumn('extract(year from datum)', 'jaar'),
+            GroupColumn('faculteit', 'fac'),
+            GroupColumn('opleiding', 'opleiding'),
+        ))
+        self.assertEqual(
+            [c.select for c in plan.agg.columns],
+            ['extract(year from datum) jaar', 'faculteit fac', 'opleiding'])
+        self.assertEqual(plan.where, (
+            'extract(year from datum) is not null', 'faculteit is not null', 'opleiding is not null'))
+        self.assertEqual(plan.order_by, ('agg$.jaar', 'agg$.fac', 'agg$.opleiding'))
+
+    def test_later_keywords_use_names(self) -> None:
+        plan = WrapKeywords(
+            aggfunc='count', columns=self.COLUMNS,
+            grouping_sets=[('JAAR', 'fac'), 'jaar', ()], order_by='fac desc',
+        ).normalise()
+        self.assertEqual(plan.agg.grouping_sets, (
+            ('extract(year from datum)', 'faculteit'), ('extract(year from datum)',), ()))
+        self.assertEqual(plan.order_by[:2], ('agg$.fac$group', 'agg$.fac desc'))
+        plan = WrapKeywords(aggfunc='count', columns=self.COLUMNS, totals=True).normalise()
+        self.assertEqual(plan.agg.grouping_sets[1], ('extract(year from datum)', 'faculteit'))
+
+    def test_errors(self) -> None:
+        for columns in (
+            {'extract(year from datum)': None},     # an expression needs a name
+            ['upper(faculteit)'],                   # same in a list
+            {'faculteit': '"Fac"'},                 # not a plain name
+            {'faculteit': 'opleiding', 'opleiding': None},
+            ['a', 'A'],
+        ):
+            with self.subTest(columns=columns), self.assertRaises(InvalidKeyword) as cm:
+                WrapKeywords(aggfunc='count', columns=columns).normalise()
+            self.assertEqual(cm.exception.keywords, ('columns',))
+        with self.assertRaises(InvalidKeyword) as cm:
+            WrapKeywords(aggfunc='count', columns=self.COLUMNS, grouping_sets=['faculteit']).normalise()
+        self.assertEqual(cm.exception.keywords, ('grouping_sets', 'columns'))
+
+    def test_group_names(self) -> None:
+        self.assertIsNone(group_names(None))
+        self.assertEqual(group_names('a'), 'a')
+        self.assertEqual(group_names(['a', 'b']), ['a', 'b'])
+        self.assertEqual(group_names(self.COLUMNS), ['jaar', 'fac', 'opleiding'])
 
 
 class ListaggTest(unittest.TestCase):

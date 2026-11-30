@@ -144,6 +144,25 @@ case('agg_columns_list1', PLAIN, aggfunc='count', columns=['faculteit'])
 case('agg_columns_list2', PLAIN, aggfunc='count', columns=['faculteit', 'opleiding'])
 case('agg_columns_list3', PLAIN, aggfunc='count', columns=['faculteit', 'opleiding', 'vt_dt'])
 
+# agg: columns as mapping (expression -> name in the result)
+COLUMNS_MAPPING = {'upper(faculteit)': 'faculteit', 'substr(opleiding, 1, 3)': 'niveau', 'vt_dt': None}
+case('agg_columns_mapping', PLAIN, aggfunc='count', columns=COLUMNS_MAPPING)
+case('agg_columns_mapping_rename', PLAIN,         # plain column renamed
+     aggfunc='sum', values='bedrag', columns={'faculteit': 'fac', 'opleiding': None})
+case('agg_columns_mapping_totals', PLAIN, aggfunc='count', columns=COLUMNS_MAPPING, totals=True)
+case('agg_columns_mapping_cube', PLAIN, aggfunc='count', columns=COLUMNS_MAPPING, totals='cube')
+case('agg_columns_mapping_sets', PLAIN,           # sets and order_by name the result columns
+     aggfunc='count', columns=COLUMNS_MAPPING,
+     grouping_sets=[('faculteit', 'niveau', 'vt_dt'), ('niveau',), ()], order_by='niveau desc')
+case('agg_columns_mapping_keep_na', PLAIN,
+     aggfunc='count', columns=COLUMNS_MAPPING, keep_na=True)
+case('agg_columns_mapping_no_name', PLAIN,        # error: an expression needs a name
+     aggfunc='count', columns={'upper(faculteit)': None})
+case('agg_columns_mapping_duplicate', PLAIN,      # error
+     aggfunc='count', columns={'faculteit': 'opleiding', 'opleiding': None})
+case('agg_columns_mapping_set_by_expr', PLAIN,    # error: sets use names, not expressions
+     aggfunc='count', columns=COLUMNS_MAPPING, grouping_sets=[('upper(faculteit)',), ()])
+
 # agg: values forms
 case('agg_values_str', PLAIN, aggfunc='sum', values='bedrag', columns=['faculteit'])
 case('agg_values_str_no_columns', PLAIN, aggfunc='sum', values='bedrag')

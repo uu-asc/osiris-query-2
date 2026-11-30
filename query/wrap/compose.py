@@ -80,7 +80,7 @@ def compose(
             env, 'agg_select',
             source=AGG_STAGE,
             agg=agg,
-            columns=[(column, dialect.to_text(column)) for column in agg.columns],
+            columns=[(name, dialect.to_text(name)) for name in agg.names],
             names=[m.name or '' for m in agg.measures],
             order_by=order_by,
             limit=limit,

@@ -32,6 +32,10 @@ class TotalsSpecTest(unittest.TestCase):
             totals_spec(real_2['columns'], totals=['herkomst_nationaliteit']),
             real_2['grouping_sets'])
 
+    def test_columns_mapping_gives_names(self) -> None:
+        columns = {'extract(year from datum)': 'jaar', 'faculteit': None}
+        self.assertEqual(totals_spec(columns, True), [('jaar', 'faculteit'), ('jaar',), ()])
+
     def test_strings_are_one_name(self) -> None:
         self.assertEqual(totals_spec('a', True), [('a',), ()])
         self.assertEqual(totals_spec(ABC, subtotal_by='a'), totals_spec(ABC, subtotal_by=['a']))

@@ -28,6 +28,7 @@ Functions:
 - explain_totals(columns, totals, subtotal_by): print those sets in words.
 - explain_sets(columns, sets): print hand-written grouping sets in words.
 """
+from collections.abc import Mapping
 from itertools import combinations, product
 from typing import Any, Literal
 
@@ -92,8 +93,15 @@ def totals_spec(
 
 
 def _names(value: Any) -> list[str]:
-    """A string is one name (like `columns='a'`); otherwise a list of names."""
-    return [value] if isinstance(value, str) else list(value)
+    """
+    A string is one name (like `columns='a'`); a mapping (`columns` as
+    expression -> name) gives its names; otherwise a list of names.
+    """
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, Mapping):
+        return [str(expr) if name is None else str(name) for expr, name in value.items()]
+    return list(value)
 
 
 def _check_unique(columns: list[str]) -> None:

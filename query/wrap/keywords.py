@@ -70,7 +70,14 @@ class WrapKeywords:
 
     # region agg
     aggfunc: str | None = _kw('AGG', 'Aggregation function to use.')
-    columns: str | list[str] | None = _kw('AGG', 'Group by on columns. Optional.')
+    columns: str | list[str] | dict[str, str | None] | None = _kw(
+        'AGG',
+        'Group by on columns. Optional.\n'
+        'A mapping groups on expressions and names them in the result:\n'
+        "{'extract(year from datum)': 'jaar', 'faculteit': 'fac', 'opleiding': None}\n"
+        '(None keeps the column name). Other keywords that refer to group\n'
+        'columns after aggregating (`grouping_sets`, `order_by`) use the names;\n'
+        '`where` and `having` use the expressions.')
     values: Value | list[Value] | None = _kw(
         'AGG',
         'Values to aggregate. Optional.\n'

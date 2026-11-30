@@ -1,7 +1,7 @@
 select
 {% for column in agg.columns %}
-    {{ column }},
-    grouping({{ column }}) {{ column }}$group,
+    {{ column.select }},
+    grouping({{ column.expr }}) {{ column.name }}$group,
 {% endfor %}
 {% for measure in measures %}
     {{ measure }}{{ ',' if not loop.last }}
@@ -10,7 +10,7 @@ from {{ source }}
 {% if agg.columns %}
 group by
 {% if agg.cube %}
-    cube({{ agg.columns | join(', ') }})
+    cube({{ agg.columns | map(attribute='expr') | join(', ') }})
 {% elif agg.grouping_sets is not none %}
     grouping sets (
 {% for grouping_set in agg.grouping_sets %}
@@ -19,7 +19,7 @@ group by
     )
 {% else %}
 {% for column in agg.columns %}
-    {{ column }}{{ ',' if not loop.last }}
+    {{ column.expr }}{{ ',' if not loop.last }}
 {% endfor %}
 {% endif %}
 {% endif %}

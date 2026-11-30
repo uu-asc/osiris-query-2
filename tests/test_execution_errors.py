@@ -240,17 +240,22 @@ class ResultTest(ExecutionTest):
 class IndexColTest(ExecutionTest):
     QUERY = 'select 1 as a, 2 as b\n'
 
-    def agg_sql(self) -> SQL:
+    def agg_sql(self, columns: object = None) -> SQL:
         """
-        The SQL of an aggregating call with `columns=['a']`, as far as
+        The SQL of an aggregating call with `columns` (default ['a']), as far as
         execute_query looks at it (its params). Not rendered: the fake
         database has no grouping().
         """
         query = Query.from_text(self.QUERY, env=self.env)
-        return SQL(self.QUERY, query=query, params={'aggfunc': 'count', 'columns': ['a']})
+        columns = ['a'] if columns is None else columns
+        return SQL(self.QUERY, query=query, params={'aggfunc': 'count', 'columns': columns})
 
     def test_from_columns_keyword(self) -> None:
         df = self.run_query(self.agg_sql(), squeeze=False)
+        self.assertEqual(df.index.names, ['a'])
+
+    def test_from_columns_mapping_names(self) -> None:
+        df = self.run_query(self.agg_sql({'x + 0': 'a'}), squeeze=False)
         self.assertEqual(df.index.names, ['a'])
 
     def test_false_means_none(self) -> None:

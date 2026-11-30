@@ -15,6 +15,7 @@ from query import definition, errors, utils
 from query.config import ConnectionSettings
 from query.definition import EXECUTION_KEYWORDS, SQL, Query
 from query.wrap.keywords import NAMES
+from query.wrap.plan import group_names
 from query.errors import (
     ConnectError,
     KeywordError,
@@ -106,7 +107,7 @@ def execute_query(
         errors.remember(settings.name, e)
         raise
     if index_col is None:
-        index_col = sql.params.get('columns')
+        index_col = group_names(sql.params.get('columns'))
     elif index_col == False:
         index_col = None
     ex = QueryExecution(sql, settings=settings)
