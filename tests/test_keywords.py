@@ -162,6 +162,29 @@ class ExclusionTest(unittest.TestCase):
         self.assertTrue(WrapKeywords(distinct=True).normalise().distinct)
         self.assertFalse(WrapKeywords(aggfunc='count', values='a', distinct=True).normalise().distinct)
 
+    def test_call_distinct_applies_to_measures_without_own(self) -> None:
+        values = [
+            'a',
+            {'aggfunc': 'count', 'column': 'b'},
+            {'aggfunc': 'count', 'column': 'c', 'distinct': None},
+            {'aggfunc': 'count', 'column': 'd', 'distinct': False},
+            {'aggfunc': 'count', 'column': 'e', 'distinct': True},
+        ]
+        plan = WrapKeywords(aggfunc='count', values=values, distinct=True).normalise()
+        self.assertEqual([m.distinct for m in plan.agg.measures], [True, True, True, False, True])
+        plan = WrapKeywords(aggfunc='count', values=values).normalise()
+        self.assertEqual([m.distinct for m in plan.agg.measures], [False, False, False, False, True])
+
+    def test_call_distinct_without_effect(self) -> None:
+        for values in (
+            {'aggfunc': 'count', 'column': 'a', 'distinct': False},
+            [{'aggfunc': 'count', 'column': 'a', 'distinct': True},
+             {'aggfunc': 'sum', 'column': 'b', 'distinct': False}],
+        ):
+            with self.subTest(values=values), self.assertRaises(InvalidKeyword) as cm:
+                WrapKeywords(values=values, distinct=True).normalise()
+            self.assertEqual(cm.exception.keywords, ('distinct', 'values'))
+
     def test_random_and_order_by(self) -> None:
         for kwargs in ({}, {'aggfunc': 'count'}):
             with self.subTest(**kwargs), self.assertRaises(InvalidKeyword) as cm:

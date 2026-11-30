@@ -59,8 +59,9 @@ class WrapKeywords:
     distinct: bool = _kw(
         'CTE',
         'Without aggregation: drop duplicate rows (`select distinct`).\n'
-        'When aggregating: count distinct values (the string items of\n'
-        '`values`); needs `values`.',
+        'When aggregating: aggregate distinct values; applies to every\n'
+        "measure in `values` that doesn't set its own `distinct`.\n"
+        'Needs `values`.',
         default=False)
     cte: str | None = _kw(
         'CTE',
@@ -85,7 +86,8 @@ class WrapKeywords:
         '* column: column to aggregate\n'
         '* case: case statement to aggregate\n'
         '* name: name for resulting aggregated column\n'
-        '* distinct: whether to count only distinct values')
+        '* distinct: whether to aggregate only distinct values; when not\n'
+        '  set, the call-level `distinct` applies')
     having: str | list[str] | None = _kw(
         'AGG', 'Criteria on the aggregated result. Optional.')
     label_val: str = _kw(

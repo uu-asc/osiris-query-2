@@ -259,9 +259,10 @@ def _measures(
     label_val: str,
 ) -> tuple[Measure, ...]:
     """
-    Every accepted form of `values` as measures. `distinct` (call level) only
-    applies to strings; mappings have their own. Without `values` the only
-    measure is `count(*)`, named `label_val`.
+    Every accepted form of `values` as measures. `distinct` (call level)
+    applies to strings and to mappings that don't set their own (a missing
+    key or None); raises when it applies to none of them. Without `values`
+    the only measure is `count(*)`, named `label_val`.
     """
     if not values:
         if aggfunc.lower() != 'count':
@@ -269,23 +270,31 @@ def _measures(
                 ('aggfunc', 'values'),
                 f"Without `values`, `aggfunc` can only be 'count' (got {aggfunc!r}).")
         return (Measure(aggfunc, None, label_val),)
-    if isinstance(values, str):
-        return (Measure(aggfunc, values, values, distinct),)
-    if isinstance(values, Mapping):
-        return (_measure_from_mapping(aggfunc, values),)
-    return tuple(
-        _measure_from_mapping(aggfunc, item) if isinstance(item, Mapping)
-        else Measure(aggfunc, item, item, distinct)
-        for item in values
-    )
+    items = [values] if isinstance(values, (str, Mapping)) else list(values)
+    measures: list[Measure] = []
+    inherited = False       # some measure takes the call-level `distinct`
+    for item in items:
+        if isinstance(item, Mapping):
+            own = item.get('distinct')
+            inherited |= own is None
+            measures.append(_measure_from_mapping(
+                aggfunc, item, distinct if own is None else bool(own)))
+        else:
+            inherited = True
+            measures.append(Measure(aggfunc, item, item, distinct))
+    if distinct and not inherited:
+        raise InvalidKeyword(
+            ('distinct', 'values'),
+            '`distinct=True` has no effect: every measure in `values` sets its own `distinct`.')
+    return tuple(measures)
 
 
-def _measure_from_mapping(aggfunc: str | None, item: Mapping[str, Any]) -> Measure:
+def _measure_from_mapping(aggfunc: str | None, item: Mapping[str, Any], distinct: bool) -> Measure:
     if 'case' in item and not item.get('name'):
         raise InvalidKeyword(('values',), 'A mapping with `case` needs `name`.')
     expr = f"case {item['case']} end" if 'case' in item else item.get('column', '')
     name = item['name'] if 'name' in item else item.get('column')
-    return Measure(item.get('aggfunc', aggfunc), expr, name, bool(item.get('distinct')))
+    return Measure(item.get('aggfunc', aggfunc), expr, name, distinct)
 
 
 def _grouping_sets(

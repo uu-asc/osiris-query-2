@@ -185,14 +185,20 @@ case('agg_values_listagg', PLAIN,
 case('agg_distinct_str', PLAIN, aggfunc='count', values='studentnummer', distinct=True, columns=['faculteit'])
 case('agg_distinct_list', PLAIN,
      aggfunc='count', values=['studentnummer', 'status'], distinct=True, columns=['faculteit'])
-case('agg_distinct_mapping_call', PLAIN,        # call level is not applied to mappings
+case('agg_distinct_mapping_call', PLAIN,        # call level applies: mapping sets none
      aggfunc='count', values={'column': 'studentnummer'}, distinct=True, columns=['faculteit'])
 case('agg_distinct_mapping_own', PLAIN,
      values=[{'aggfunc': 'count', 'column': 'studentnummer', 'distinct': True}], columns=['faculteit'])
 case('agg_distinct_builder_own', PLAIN,
      values=[aggspec.count.column('studentnummer').distinct(True)], columns=['faculteit'])
-case('agg_distinct_builder_call', PLAIN,        # call level is not applied to builders
+case('agg_distinct_builder_call', PLAIN,        # call level applies: builder sets none
      values=[aggspec.count.column('studentnummer')], distinct=True, columns=['faculteit'])
+case('agg_distinct_call_overridden', PLAIN,     # own False wins over call level
+     values=[aggspec.count.column('studentnummer').distinct(False), 'bedrag'],
+     aggfunc='sum', distinct=True, columns=['faculteit'])
+case('agg_distinct_call_no_effect', PLAIN,      # error: every measure sets its own
+     values=[aggspec.count.column('studentnummer').distinct(False)], distinct=True,
+     columns=['faculteit'])
 
 # agg: na, labels, where, having, cte keyword
 case('agg_keep_na', PLAIN, aggfunc='count', columns=['faculteit', 'opleiding'], keep_na=True)

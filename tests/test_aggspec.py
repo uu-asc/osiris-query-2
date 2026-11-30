@@ -22,8 +22,7 @@ class TestAggregationBuilder(unittest.TestCase):
         self.assertEqual(spec, {
             'aggfunc': 'COUNT',
             'column': 'user_id',
-            'name': 'total_users',
-            'distinct': False
+            'name': 'total_users'
         })
 
     def test_case_condition(self) -> None:
@@ -32,8 +31,7 @@ class TestAggregationBuilder(unittest.TestCase):
         self.assertEqual(spec, {
             'aggfunc': 'COUNT',
             'case': "WHEN status = 'active' THEN 1",
-            'name': 'active_users',
-            'distinct': False
+            'name': 'active_users'
         })
 
     def test_multiple_conditions(self) -> None:
@@ -43,8 +41,7 @@ class TestAggregationBuilder(unittest.TestCase):
         self.assertEqual(spec, {
             'aggfunc': 'COUNT',
             'case': "WHEN (status = 'active') AND (type = 'premium') THEN 1",
-            'name': 'premium_active',
-            'distinct': False
+            'name': 'premium_active'
         })
 
     def test_multiple_conditions_or(self) -> None:
@@ -54,8 +51,7 @@ class TestAggregationBuilder(unittest.TestCase):
         self.assertEqual(spec, {
             'aggfunc': 'COUNT',
             'case': "WHEN (type = 'trial') OR (type = 'premium') THEN 1",
-            'name': 'paid_users',
-            'distinct': False
+            'name': 'paid_users'
         })
 
     def test_custom_then_clause(self) -> None:
@@ -70,8 +66,7 @@ class TestAggregationBuilder(unittest.TestCase):
         self.assertEqual(spec, {
             'aggfunc': 'SUM',
             'case': "WHEN is_valid = 1 THEN amount * weight",
-            'name': 'weighted_sum',
-            'distinct': False
+            'name': 'weighted_sum'
         })
 
     def test_distinct_aggregation(self) -> None:
@@ -83,6 +78,12 @@ class TestAggregationBuilder(unittest.TestCase):
             'name': 'unique_categories',
             'distinct': True
         })
+
+    def test_distinct_not_set(self) -> None:
+        """Not set: no key in the spec, getter returns None (call level applies)"""
+        self.assertIsNone(count.column("category").distinct())
+        self.assertNotIn('distinct', count.column("category").build())
+        self.assertIs(count.column("category").distinct(False).build()['distinct'], False)
 
     def test_getter_methods(self) -> None:
         """Test that methods work as getters when called without arguments"""

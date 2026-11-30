@@ -14,7 +14,7 @@ agg$ as (
     select
         faculteit,
         grouping(faculteit) faculteit$group,
-        COUNT(studentnummer) studentnummer
+        COUNT(distinct studentnummer) studentnummer
     from query$
     group by
         faculteit

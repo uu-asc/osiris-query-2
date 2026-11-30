@@ -1,0 +1,2 @@
+-- KeywordError (keywords: distinct, values)
+-- `distinct=True` has no effect: every measure in `values` sets its own `distinct`.

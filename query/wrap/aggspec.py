@@ -104,10 +104,9 @@ class AggregationBuilder:
         >>> agg.validate()  # Optional early validation
     """
     def __init__(self, aggfunc: AggFunc):
-        self._spec = {
-            'aggfunc': aggfunc.value,
-            'distinct': False
-        }
+        # 'distinct' only once set: a measure without it takes the call-level
+        # `distinct`
+        self._spec = {'aggfunc': aggfunc.value}
 
     @overload
     def name(self, value: None = None) -> str | None: ...
@@ -208,15 +207,18 @@ class AggregationBuilder:
         return new
 
     @overload
-    def distinct(self, value: None = None) -> bool: ...
+    def distinct(self, value: None = None) -> bool | None: ...
 
     @overload
     def distinct(self, value: bool) -> Self: ...
 
-    def distinct(self, value: bool | None = None) -> bool | Self:
-        """Get or set whether to use DISTINCT"""
+    def distinct(self, value: bool | None = None) -> bool | None | Self:
+        """
+        Get or set whether to use DISTINCT. Not set (getter returns None): the
+        measure takes the call-level `distinct`.
+        """
         if value is None:
-            return self._spec.get('distinct', False)
+            return self._spec.get('distinct')
 
         new = self.copy()
         new._spec['distinct'] = value
