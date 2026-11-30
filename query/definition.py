@@ -12,6 +12,8 @@ from jinja2 import (
     TemplateError as JinjaTemplateError,
     TemplateNotFound,
     TemplateSyntaxError,
+    Undefined,
+    UndefinedError,
     meta,
 )
 
@@ -44,10 +46,48 @@ def get_template_loader(
     return FileSystemLoader(paths)
 
 
+# Owner of an Undefined for a variable that was not passed at all (as opposed
+# to a missing attribute of a passed value). Taken from Jinja's own default
+# rather than imported, so a change of the sentinel doesn't break the import.
+_NO_OWNER = Undefined()._undefined_obj
+
+
+class NotPassed(UndefinedError):
+    """
+    Raised by OutputUndefined for a variable that was not passed. Internal:
+    `Query.render` converts it to TemplateError.
+    """
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"'{name}' is undefined")
+        self.name = name
+
+
+class OutputUndefined(Undefined):
+    """
+    Undefined that fails when output (converted to text), so a variable that
+    is not passed can't silently render as ''. Tests, iteration and filters
+    such as `default` and `join` behave as with Jinja's default Undefined.
+    """
+    __slots__ = ()
+
+    def __str__(self) -> str:
+        if self._undefined_obj is _NO_OWNER:
+            raise NotPassed(self._undefined_name)
+        self._fail_with_undefined_error()
+
+
 def get_environment(
     paths: Path|str|list[Path|str]|None = None,
     loader: BaseLoader|None = None,
 ) -> Environment:
+    """
+    Jinja environment for query templates: the loader (`paths` plus the
+    configured query folders and '.', or `loader`), the `raise()` helper and
+    the `format_string` filter, and OutputUndefined. Build custom environments
+    with this function: one made directly with `jinja2.Environment` renders a
+    variable that is not passed as ''.
+    """
     if loader is None:
         loader = get_template_loader(paths)
 
@@ -61,7 +101,8 @@ def get_environment(
     env = Environment(
         loader=loader,
         trim_blocks=True,
-        lstrip_blocks=True
+        lstrip_blocks=True,
+        undefined=OutputUndefined,
     )
     env.globals['raise'] = raise_helper
     env.filters['format_string'] = format_string
@@ -149,7 +190,8 @@ class Query:
         are used for rendering; `SQL.params` holds only `params`.
 
         Raises:
-        - TemplateError: Rendering the query (or a file it includes) failed.
+        - TemplateError: Rendering the query (or a file it includes) failed,
+          e.g. a variable that is not passed is output.
         - KeywordError: Library keywords (where, values, ...) are invalid,
           or a passed library keyword is also a variable of the query.
         """
@@ -158,7 +200,7 @@ class Query:
         try:
             rendered = self.env.from_string(self.text).render(**context)
         except Exception as e:
-            raise _template_error(e, self) from e
+            raise _template_error(e, self, params) from e
         if any(name in params for name in TRIGGERS):
             try:
                 rendered = wrap_sql(rendered, env=self.env, **context)
@@ -422,14 +464,18 @@ def _relative_name(filename: str, searched: list[Path]) -> str | None:
     return None
 
 
-def _template_error(e: Exception, query: Query) -> TemplateError:
+def _template_error(e: Exception, query: Query, params: dict[str, Any]) -> TemplateError:
     """
-    TemplateError for an exception raised while rendering `query`. The
-    template and line come from the exception (syntax errors) or from the
-    traceback (other errors). '<template>' or no filename means the query
-    itself.
+    TemplateError for an exception raised while rendering `query` with
+    `params`. The template and line come from the exception (syntax errors)
+    or from the traceback (other errors). '<template>' or no filename means
+    the query itself.
     """
-    message = _message(e)
+    if isinstance(e, NotPassed):
+        passed = ', '.join(params) or '(none)'
+        message = f"variable `{e.name}` is not passed and has no default\npassed: {passed}"
+    else:
+        message = _message(e)
     if isinstance(e, TemplateRaise):
         return TemplateError(query.name, template=query.name, message=message, path=query.path)
 

@@ -112,7 +112,7 @@ class QueryErrorTest(ExecutionTest):
         self.assertEqual(err.unused, ['colegejaar'])
 
     def test_inline_sql_has_parameter_report(self) -> None:
-        self.run_query('select {{ x }} from no_such_table')
+        self.run_query('select 1 from no_such_table {% if x %}where a = {{ x }}{% endif %}')
         err = errors.last_error('fake')
         self.assertEqual(err.query_name, '<inline>')
         self.assertEqual(err.not_passed, ['x'])
@@ -233,7 +233,7 @@ class ResultTest(ExecutionTest):
         self.assertEqual((len(df), list(df.columns)), (0, ['n', 's']))
 
     def test_max_rows_is_not_a_template_parameter(self) -> None:
-        self.run_query('select {{ x }} from no_such_table', max_rows=3)
+        self.run_query('select 1 from no_such_table {% if x %}where a = {{ x }}{% endif %}', max_rows=3)
         self.assertEqual(errors.last_error('fake').passed, {})
 
 

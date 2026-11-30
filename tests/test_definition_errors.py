@@ -5,6 +5,9 @@ from unittest import mock
 
 from query.wrap import aggspec
 from query.definition import (
+    ENV,
+    NotPassed,
+    OutputUndefined,
     Query,
     TemplateRaise,
     get_environment,
@@ -25,6 +28,9 @@ FILES = {
     'includes_missing.sql': "select\n\n{% include 'sub/nope.sql' %}\n",
     'sub/inc_undefined.sql': 'a,\n{{ z.w }}\n',
     'sub/inc_syntax.sql': 'a,\nb,\n{% for %}\n',
+    'not_passed.sql': 'select a\nfrom t\nwhere b = {{ b }}\n',
+    'includes_not_passed.sql': "select\n{% include 'sub/inc_not_passed.sql' %}\n",
+    'sub/inc_not_passed.sql': 'a,\n{{ z }}\n',
     'matching/eindstatus.sql': 'select 1 from dual\n',
 }
 
@@ -128,6 +134,55 @@ class TemplateErrorTest(DefinitionErrorTest):
     def test_chained(self) -> None:
         err = self.template_error('undefined')
         self.assertIsNotNone(err.__cause__)
+
+
+class NotPassedTest(DefinitionErrorTest):
+    def test_environment(self) -> None:
+        self.assertIs(ENV.undefined, OutputUndefined)
+        self.assertIs(self.env.undefined, OutputUndefined)
+
+    def test_in_query(self) -> None:
+        err = self.template_error('not_passed', c=1, d='x')
+        self.assertEqual((err.template, err.lineno), ('not_passed', 3))
+        self.assertEqual(err.message, 'variable `b` is not passed and has no default\npassed: c, d')
+        self.assertIsInstance(err.__cause__, NotPassed)
+
+    def test_nothing_passed(self) -> None:
+        # the aggregation defaults are in the context, but not passed
+        err = self.template_error('not_passed')
+        self.assertTrue(err.message.endswith('\npassed: (none)'))
+
+    def test_in_include(self) -> None:
+        err = self.template_error('includes_not_passed')
+        self.assertEqual((err.template, err.lineno), ('sub/inc_not_passed.sql', 2))
+        self.assertTrue(err.message.startswith('variable `z` is not passed'))
+
+    def test_output_forms_raise(self) -> None:
+        for text in ["where a like '%{{ x }}%'", '{{ x | upper }}', "{{ x ~ 'a' }}",
+                     '{% set y = x %}{{ y }}']:
+            with self.subTest(text=text):
+                with self.assertRaises(TemplateError) as cm:
+                    Query.from_text(text, env=self.env).render()
+                self.assertTrue(cm.exception.message.startswith('variable `x` is not passed'))
+
+    def test_missing_attribute_of_passed_value(self) -> None:
+        # was '' before OutputUndefined; Jinja's own message
+        err = self.template_error('select {{ d.y }}', d={})
+        self.assertEqual(err.message, "'dict object' has no attribute 'y'")
+        self.assertNotIsInstance(err.__cause__, NotPassed)
+
+    def test_unused_or_guarded_forms_render_empty(self) -> None:
+        for text in [
+            '{% if x %}and a = {{ x }}{% endif %}',
+            '{% if x is defined %}and a = {{ x }}{% endif %}',
+            "{{ x | default('') }}",
+            '{% for i in x %}{{ i }}{% endfor %}',
+            "{{ x | join(', ') }}",
+            "{% if x == 'a' %}and a = 1{% endif %}",
+            "{{ 'distinct' if x }}",        # inline if without else
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(Query.from_text(text, env=self.env).render().text, '')
 
 
 class KeywordErrorTest(DefinitionErrorTest):
