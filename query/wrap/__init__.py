@@ -8,4 +8,5 @@ the query (`wrap_sql` in `query.definition`).
 - compose: rendering the stages from a `Plan`
 - dialect: database-specific SQL fragments
 - aggspec: builders for `values` (`count.column(...)`, ...)
+- totals: `totals_spec`, grouping sets from a short spec (experimental)
 """

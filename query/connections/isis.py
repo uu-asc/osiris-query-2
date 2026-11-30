@@ -14,6 +14,7 @@ from query import execution
 from query.connections import connection
 from query.definition import SQL, Query, get_sql, get_raw_sql, get_params, find_query
 from query.wrap.aggspec import *
+from query.wrap.totals import explain_sets, explain_totals, totals_spec
 
 SETTINGS = connection.DuckdbSettings.from_config('isis')
 
