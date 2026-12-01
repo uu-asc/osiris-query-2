@@ -6,5 +6,8 @@ and, later, what can be inferred from the template.
   `read_meta`, `QueryMeta`, `DeclaredParam`, `Issue`
 - types: the type vocabulary of the meta block (`matches`)
 - checks: passed parameters against the declared ones (`check_declared`,
-  `declared_defaults`, `check_connection`)
+  `declared_defaults`, `check_connection`) and the inferred ones
+  (`check_inferred`)
+- analysis: inference from the template (`analyze`, `resolve`,
+  `InferredParam`, `EffectiveParam`, `ParamKind`)
 """

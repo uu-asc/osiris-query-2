@@ -29,7 +29,15 @@ from query.wrap import aggspec
 from query.wrap import compose
 from query.wrap.keywords import TRIGGERS, WrapKeywords, docstring
 from query.config import CONFIG, get_paths_from_config
-from query.params.checks import check_connection, check_declared, declared_defaults, is_passed
+from query.params import analysis
+from query.params.analysis import EffectiveParam, InferredParam
+from query.params.checks import (
+    check_connection,
+    check_declared,
+    check_inferred,
+    declared_defaults,
+    is_passed,
+)
 from query.params.meta import Issue, QueryMeta, read_meta
 from query import errors
 from query.errors import (
@@ -209,6 +217,38 @@ class Query:
         """
         return self._meta_read[0]
 
+    @cached_property
+    def _analysis(self) -> dict[str, InferredParam] | TemplateSyntaxError:
+        try:
+            ast = self.env.parse(self.text)
+        except TemplateSyntaxError as e:
+            return e
+        return analysis.analyze(ast, exclude=AGG_DEFAULTS)
+
+    def analyze(self) -> dict[str, InferredParam]:
+        """
+        The template variables, classified by how the template uses them
+        (see `query.params.analysis`). The aggregation defaults (AGG_DEFAULTS)
+        are left out: the library supplies them. Doesn't follow `{% include %}`.
+
+        Raises:
+        - TemplateError: The template has a syntax error.
+        """
+        found = self._analysis
+        if isinstance(found, TemplateSyntaxError):
+            raise _template_error(found, self, {}) from found
+        return dict(found)
+
+    def resolve(self) -> dict[str, EffectiveParam]:
+        """
+        The effective parameters: declared fields where present, otherwise
+        inferred. Declared parameters in block order, then the others.
+
+        Raises:
+        - TemplateError: The template has a syntax error.
+        """
+        return analysis.resolve(self.meta, self.analyze())
+
     def check(
         self,
         params: Mapping[str, Any] | None = None,
@@ -216,11 +256,13 @@ class Query:
         connection: str | None = None,
     ) -> list[Issue]:
         """
-        Issues of the meta block, and of `params` against the declared
-        parameters (missing_required, type_mismatch, invalid_choice). With
-        `connection`: connection_mismatch if the block declares another one.
-        None passed for a declared parameter counts as not passed. A query
-        without a meta block has no issues.
+        Issues of the meta block; of `params` against the declared parameters
+        (missing_required, type_mismatch, invalid_choice); of the template
+        against the meta block and `params` (missing_inferred,
+        unused_declared, undeclared). With `connection`: connection_mismatch
+        if the block declares another one. None passed counts as not passed.
+        A template with a syntax error gets no inferred issues (render
+        reports the error).
         """
         params = {} if params is None else params
         meta, issues = self._meta_read
@@ -229,6 +271,8 @@ class Query:
             issues += check_declared(meta, params)
             if connection is not None:
                 issues += check_connection(meta, connection)
+        if not isinstance(self._analysis, TemplateSyntaxError):
+            issues += check_inferred(meta, self._analysis, params)
         return issues
 
     def render(self, **params) -> 'SQL':
@@ -243,6 +287,7 @@ class Query:
         Raises:
         - ParamError: The meta block is invalid, or `params` violate the
           declared parameters. Nothing is rendered.
+        Warnings (ParamWarning): unknown_field, unused_declared.
         - TemplateError: Rendering the query (or a file it includes) failed,
           e.g. a variable that is not passed is output.
         - KeywordError: Library keywords (where, values, ...) are invalid,
@@ -253,7 +298,8 @@ class Query:
         found = [i for i in issues if i.level == 'error']
         if found:
             raise ParamError(self.name, issues=tuple(found), passed=dict(params), path=self.path)
-        _warn(self.name, issues)
+        # missing_inferred is for forms; render raises on the real case.
+        _warn(self.name, [i for i in issues if i.code != 'missing_inferred'])
         defaults: dict[str, Any] = {}
         context = AGG_DEFAULTS | params
         if self.meta is not None:

@@ -36,6 +36,7 @@ optional = true
 '''
 TEMPLATE = BLOCK + '''select {{ collegejaar }} as cj, '{{ modus }}' as modus
 {% if fase %}, '{{ fase | join(',') }}' as fase{% endif %}
+{% if vrij %}, {{ vrij }} as vrij{% endif %}
 '''
 AT = datetime(2024, 10, 1, 12, 0, 0)
 
@@ -119,7 +120,9 @@ class CheckConnectionTest(unittest.TestCase):
 
 class QueryCheckTest(unittest.TestCase):
     def test_no_block(self) -> None:
-        self.assertEqual(Query.from_text('select {{ x }}\nfrom t').check({}, connection='x'), [])
+        query = Query.from_text('select {{ x }}\nfrom t')
+        self.assertEqual(codes(query.check({}, connection='x')), [('missing_inferred', 'x')])
+        self.assertEqual(query.check({'x': 1}, connection='x'), [])
 
     def test_declared_and_connection(self) -> None:
         issues = Query.from_text(TEMPLATE).check({'fase': ['X']}, connection='isis')
@@ -130,11 +133,11 @@ class QueryCheckTest(unittest.TestCase):
         ])
 
     def test_parameter_named_connection(self) -> None:
-        query = Query.from_text('{# meta\n[parameters.connection]\ntype = "str"\n#}\nselect 1')
+        query = Query.from_text('{# meta\n[parameters.connection]\ntype = "str"\n#}\nselect {{ connection }}')
         self.assertEqual(codes(query.check({'connection': 1})), [('type_mismatch', 'connection')])
 
     def test_block_issues_included(self) -> None:
-        query = Query.from_text('{# meta\nconection = "osiris"\n[parameters.x]\ndefault = 1\nchoices = [2]\n#}\nselect 1')
+        query = Query.from_text('{# meta\nconection = "osiris"\n[parameters.x]\ndefault = 1\nchoices = [2]\n#}\nselect {{ x }}')
         self.assertEqual(codes(query.check()), [('unknown_field', None), ('invalid_default', 'x')])
 
     def test_meta_read_once(self) -> None:
@@ -276,7 +279,7 @@ class QueryErrorDefaultsTest(unittest.TestCase):
 class ParamReportTest(unittest.TestCase):
     def test_defaults_not_reported_as_not_passed(self) -> None:
         sql = Query.from_text(TEMPLATE).render(collegejaar=2024)
-        self.assertEqual(execution._param_report(sql), (['fase'], []))
+        self.assertEqual(execution._param_report(sql), (['fase', 'vrij'], []))
 
 
 class ExecuteQueryTest(unittest.TestCase):

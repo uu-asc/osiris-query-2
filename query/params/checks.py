@@ -7,6 +7,12 @@ Checks of passed parameters against the declared ones (the meta block).
   of the declared choices.
 - connection_mismatch (warning): the query is executed through another
   connection than the one it declares.
+- missing_inferred (warning): an undeclared parameter the template outputs
+  unguarded is not passed. For forms (osiris-explorer); `Query.render` doesn't
+  emit it, render raises instead.
+- unused_declared (warning): declared, but not used in the template.
+- undeclared (info): used in the template, not declared (only with a meta
+  block).
 
 `None` passed for a declared parameter counts as not passed: it is not
 checked, and a declared default is injected for it.
@@ -15,6 +21,7 @@ checked, and a declared default is injected for it.
 from collections.abc import Mapping
 from typing import Any
 
+from query.params.analysis import InferredParam
 from query.params.meta import Issue, QueryMeta, in_choices
 from query.params.types import matches
 
@@ -67,3 +74,33 @@ def check_connection(meta: QueryMeta, connection: str) -> list[Issue]:
         'warning', 'connection_mismatch', None,
         f"query is written for connection `{meta.connection}`, executed through `{connection}`",
     )]
+
+
+def check_inferred(
+    meta: QueryMeta | None,
+    inferred: Mapping[str, InferredParam],
+    params: Mapping[str, Any],
+) -> list[Issue]:
+    """Issues from comparing the template's variables with the meta block and `params`."""
+    declared = meta.parameters if meta is not None else {}
+    issues = []
+    for name, i in inferred.items():
+        if name in declared:
+            continue
+        if not i.optional and not is_passed(params, name):
+            issues.append(Issue(
+                'warning', 'missing_inferred', name,
+                f"`{name}` is output by the template but not passed",
+            ))
+        if meta is not None:
+            issues.append(Issue(
+                'info', 'undeclared', name,
+                f"`{name}` is used in the template but not declared",
+            ))
+    for name in declared:
+        if name not in inferred:
+            issues.append(Issue(
+                'warning', 'unused_declared', name,
+                f"`{name}` is declared but not used in the template",
+            ))
+    return issues
