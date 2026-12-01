@@ -102,6 +102,16 @@ _PARAM_FIELDS: dict[str, type | None] = {
 _TOML_TYPES = {str: 'a string', bool: 'true or false', list: 'an array', dict: 'a table'}
 
 
+def meta_span(text: str) -> tuple[int, int] | None:
+    """
+    (start, end) of the block's TOML in `text`: between the `meta` marker
+    and the closing `#}` (whitespace control excluded). None if the file
+    doesn't start with a block.
+    """
+    match = _BLOCK.match(text)
+    return match.span(1) if match else None
+
+
 def read_meta(text: str) -> tuple[QueryMeta | None, list[Issue]]:
     """
     The meta block at the start of `text` and the issues found in it.

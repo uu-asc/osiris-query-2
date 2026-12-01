@@ -1,7 +1,9 @@
 """
 Checks of passed parameters against the declared ones (the meta block).
 
-- missing_required (error): a declared required parameter is not passed.
+- missing_required (error): a declared parameter that is required is not
+  passed. Required: no declared default, and `optional = false` or, without
+  a declared `optional`, inferred required (`analysis.is_optional`).
 - type_mismatch (error): a passed value doesn't match its declared type.
 - invalid_choice (error): a passed value (for list[T]: an element) is not one
   of the declared choices.
@@ -23,7 +25,7 @@ checked, and a declared default is injected for it.
 from collections.abc import Mapping
 from typing import Any
 
-from query.params.analysis import InferredParam
+from query.params.analysis import InferredParam, is_optional
 from query.params.meta import Issue, QueryMeta, in_choices
 from query.params.types import matches
 
@@ -33,12 +35,21 @@ def is_passed(params: Mapping[str, Any], name: str) -> bool:
     return params.get(name) is not None
 
 
-def check_declared(meta: QueryMeta, params: Mapping[str, Any]) -> list[Issue]:
-    """Issues of `params` against the parameters declared in `meta`."""
+def check_declared(
+    meta: QueryMeta,
+    params: Mapping[str, Any],
+    inferred: Mapping[str, InferredParam] | None = None,
+) -> list[Issue]:
+    """
+    Issues of `params` against the parameters declared in `meta`. Without
+    `inferred` (no analysis), only `optional = false` makes a parameter
+    without default required.
+    """
+    inferred = {} if inferred is None else inferred
     issues = []
     for name, p in meta.parameters.items():
         if not is_passed(params, name):
-            if p.default is None and not p.optional:
+            if not is_optional(p, inferred.get(name)):
                 note = ' (None counts as not passed)' if name in params else ''
                 issues.append(Issue(
                     'error', 'missing_required', name,

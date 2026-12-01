@@ -98,7 +98,7 @@ class EffectiveParam:
     - declared: The declaration; None if not in the meta block.
     - kind: From the declared type or choices, otherwise inferred.
     - type: Declared; 'bool' for an inferred flag; otherwise None.
-    - optional: Declared (default or `optional = true`), otherwise inferred.
+    - optional: See `is_optional`.
     - default, choices: Declared, otherwise inferred.
     """
     name: str
@@ -478,6 +478,19 @@ def resolve(
     return {name: _effective(name, declared.get(name), inferred.get(name)) for name in names}
 
 
+def is_optional(p: DeclaredParam | None, i: InferredParam | None) -> bool:
+    """
+    Whether a parameter may be omitted: true with a declared default;
+    otherwise the declared `optional`; otherwise inferred; true for a
+    parameter the template doesn't use.
+    """
+    if p is not None and p.default is not None:
+        return True
+    if p is not None and p.optional is not None:
+        return p.optional
+    return i.optional if i is not None else True
+
+
 def _effective(name: str, p: DeclaredParam | None, i: InferredParam | None) -> EffectiveParam:
     if p is not None and is_list_type(p.type):
         kind = ParamKind.LIST
@@ -493,10 +506,7 @@ def _effective(name: str, p: DeclaredParam | None, i: InferredParam | None) -> E
         type_ = p.type
     else:
         type_ = 'bool' if i is not None and i.kind is ParamKind.FLAG else None
-    if p is not None:
-        optional = p.default is not None or p.optional is True
-    else:
-        optional = i.optional if i is not None else True
+    optional = is_optional(p, i)
 
     def field(attr: str) -> Any:
         if p is not None and getattr(p, attr) is not None:

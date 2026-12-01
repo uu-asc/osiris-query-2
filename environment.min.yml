@@ -36,4 +36,5 @@ dependencies:
   - jupyterlab-search-replace
   # templating
   - jinja2
+  - tomlkit
   - markdown

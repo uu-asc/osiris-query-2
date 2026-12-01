@@ -201,8 +201,8 @@ select {{ jaar }}, {{ x | default('q') }}
         summary = {n: (p.kind, p.type, p.optional, p.default, p.choices) for n, p in r.items()}
         self.assertEqual(summary, {
             'fase': (K.LIST, 'list[str]', True, None, None),
-            'flag': (K.FLAG, 'bool', False, None, None),
-            'modus': (K.CHOICE, None, False, None, ('a', 'b')),
+            'flag': (K.FLAG, 'bool', True, None, None),       # optional not declared: inferred
+            'modus': (K.CHOICE, None, True, None, ('a', 'b')),
             'jaar': (K.VALUE, 'int', False, None, None),
             'weg': (K.VALUE, None, True, 1, None),
             'x': (K.VALUE, None, True, 'q', None),
@@ -222,7 +222,7 @@ select {{ jaar }}, {{ x | default('q') }}
 
     def test_inferred_choices_when_not_declared(self) -> None:
         r = Query.from_text("{# meta\n[parameters.x]\ntype = 'str'\n#}\n{% if x == 'a' %}{% endif %}").resolve()
-        self.assertEqual((r['x'].kind, r['x'].choices, r['x'].optional), (K.CHOICE, ('a',), False))
+        self.assertEqual((r['x'].kind, r['x'].choices, r['x'].optional), (K.CHOICE, ('a',), True))
 
     def test_no_block(self) -> None:
         r = Query.from_text('select {{ x }}\n').resolve()
@@ -233,6 +233,29 @@ select {{ jaar }}, {{ x | default('q') }}
 
     def test_module_function(self) -> None:
         self.assertEqual(resolve(None, {}), {})
+
+    def test_optional(self) -> None:
+        text = '''{# meta
+[parameters.a]
+[parameters.b]
+optional = false
+[parameters.c]
+optional = true
+[parameters.d]
+optional = false
+default = 1
+[parameters.e]
+#}
+{{ a }}{% if b %}{% endif %}{{ c }}{{ d }}
+'''
+        r = Query.from_text(text).resolve()
+        self.assertEqual({n: p.optional for n, p in r.items()}, {
+            'a': False,     # inferred required
+            'b': False,     # declared required, inferred optional
+            'c': True,      # declared optional, inferred required
+            'd': True,      # a default makes it optional
+            'e': True,      # not used in the template
+        })
 
 
 class CheckInferredTest(unittest.TestCase):

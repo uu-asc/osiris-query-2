@@ -49,18 +49,21 @@ def meta(text: str = BLOCK):
     return read_meta(text)[0]
 
 
+INFERRED = Query.from_text(TEMPLATE).analyze()
+
+
 class CheckDeclaredTest(unittest.TestCase):
     def test_valid(self) -> None:
-        self.assertEqual(check_declared(meta(), {'collegejaar': 2024, 'fase': ['B', 'M']}), [])
+        self.assertEqual(check_declared(meta(), {'collegejaar': 2024, 'fase': ['B', 'M']}, INFERRED), [])
 
     def test_missing_required(self) -> None:
-        issues = check_declared(meta(), {})
+        issues = check_declared(meta(), {}, INFERRED)
         self.assertEqual(codes(issues), [('missing_required', 'collegejaar')])
         self.assertEqual(issues[0].level, 'error')
         self.assertEqual(issues[0].message, 'required parameter `collegejaar` is not passed')
 
     def test_none_counts_as_not_passed(self) -> None:
-        issues = check_declared(meta(), {'collegejaar': None, 'fase': None, 'modus': None})
+        issues = check_declared(meta(), {'collegejaar': None, 'fase': None, 'modus': None}, INFERRED)
         self.assertEqual(codes(issues), [('missing_required', 'collegejaar')])
         self.assertIn('(None counts as not passed)', issues[0].message)
 
@@ -89,10 +92,20 @@ class CheckDeclaredTest(unittest.TestCase):
         m = meta('{# meta\n[parameters.f]\nchoices = ["B", "M"]\n#}')
         self.assertEqual(codes(check_declared(m, {'f': ['B']})), [('invalid_choice', 'f')])
 
-    def test_bare_entry_is_required(self) -> None:
+    def test_bare_entry_follows_inference(self) -> None:
         m = meta('{# meta\n[parameters.x]\n#}')
+        required = {'x': Query.from_text('{{ x }}\n').analyze()['x']}
+        optional = {'x': Query.from_text('{% if x %}{% endif %}\n').analyze()['x']}
+        self.assertEqual(codes(check_declared(m, {}, required)), [('missing_required', 'x')])
+        self.assertEqual(check_declared(m, {}, optional), [])
+        self.assertEqual(check_declared(m, {}), [])               # no analysis: not required
+        self.assertEqual(check_declared(m, {'x': object()}, required), [])
+
+    def test_optional_false_forces_required(self) -> None:
+        m = meta('{# meta\n[parameters.x]\noptional = false\n#}')
+        optional = {'x': Query.from_text('{% if x %}{% endif %}\n').analyze()['x']}
+        self.assertEqual(codes(check_declared(m, {}, optional)), [('missing_required', 'x')])
         self.assertEqual(codes(check_declared(m, {})), [('missing_required', 'x')])
-        self.assertEqual(check_declared(m, {'x': object()}), [])
 
 
 class DeclaredDefaultsTest(unittest.TestCase):

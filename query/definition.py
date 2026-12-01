@@ -288,11 +288,12 @@ class Query:
         params = {} if params is None else params
         meta, issues = self._meta_read
         issues = list(issues)
+        analysed = not isinstance(self._analysis, TemplateSyntaxError)
         if meta is not None:
-            issues += check_declared(meta, params)
+            issues += check_declared(meta, params, self._analysis[0] if analysed else None)
             if connection is not None:
                 issues += check_connection(meta, connection)
-        if not isinstance(self._analysis, TemplateSyntaxError):
+        if analysed:
             inferred, not_analysed = self._analysis
             issues += not_analysed
             issues += check_inferred(meta, inferred, params, RESERVED_NAMES)
