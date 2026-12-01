@@ -13,6 +13,8 @@ Checks of passed parameters against the declared ones (the meta block).
 - unused_declared (warning): declared, but not used in the template.
 - undeclared (info): used in the template, not declared (only with a meta
   block).
+- reserved_name (warning): a template variable with a name that can't get a
+  value (`reserved`: name -> message).
 
 `None` passed for a declared parameter counts as not passed: it is not
 checked, and a declared default is injected for it.
@@ -80,11 +82,18 @@ def check_inferred(
     meta: QueryMeta | None,
     inferred: Mapping[str, InferredParam],
     params: Mapping[str, Any],
+    reserved: Mapping[str, str] | None = None,
 ) -> list[Issue]:
-    """Issues from comparing the template's variables with the meta block and `params`."""
+    """
+    Issues from comparing the template's variables with the meta block,
+    `params` and the `reserved` names (name -> message).
+    """
     declared = meta.parameters if meta is not None else {}
+    reserved = {} if reserved is None else reserved
     issues = []
     for name, i in inferred.items():
+        if name in reserved:
+            issues.append(Issue('warning', 'reserved_name', name, reserved[name]))
         if name in declared:
             continue
         if not i.optional and not is_passed(params, name):

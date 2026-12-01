@@ -133,16 +133,16 @@ def add_quick_filter(column_name: str) -> Callable:
 
 def _template_uses(source: Any, name: str, env: Any = None) -> bool:
     """
-    Whether the query template `source` uses `name` as a variable. False for
-    an SQL (already rendered) and when the query can't be found or parsed:
-    execute_query reports that itself. Doesn't follow `{% include %}`.
+    Whether the query template `source` (or a template it includes) uses
+    `name` as a variable. False for an SQL (already rendered) and when the
+    query can't be found or parsed: execute_query reports that itself.
     """
     # definition imports this module: imported here to avoid a cycle.
     from query import definition
     if source is None or isinstance(source, definition.SQL):
         return False
     try:
-        return name in definition.as_query(source, env).params()
+        return name in definition.as_query(source, env).analyze()
     except Exception:
         return False
 

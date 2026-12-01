@@ -142,6 +142,19 @@ EXECUTION_KEYWORDS: frozenset[str] = frozenset({
     'raise_errors', 'max_rows', 'progress',
     'print_sql', 'save_to_path', 'print_vars',
 })
+# Template variables that can't get a value: reported as reserved_name.
+RESERVED_NAMES: dict[str, str] = {
+    **{
+        name: f"`{name}` is a library keyword: passing it raises KeywordError. "
+              "Rename the variable."
+        for name in TRIGGERS
+    },
+    **{
+        name: f"`{name}` is a keyword of execute_query: it never reaches the "
+              "template, and execute_query raises KeywordError. Rename the variable."
+        for name in EXECUTION_KEYWORDS
+    },
+}
 # Defaults for the aggregation keywords, from config; applied by Query.render.
 AGG_DEFAULTS: dict[str, Any] = CONFIG['defaults']['aggregation']
 DOCSTRING: str = docstring(AGG_DEFAULTS)
@@ -218,18 +231,25 @@ class Query:
         return self._meta_read[0]
 
     @cached_property
-    def _analysis(self) -> dict[str, InferredParam] | TemplateSyntaxError:
+    def _analysis(self) -> tuple[dict[str, InferredParam], list[Issue]] | TemplateSyntaxError:
         try:
             ast = self.env.parse(self.text)
         except TemplateSyntaxError as e:
             return e
-        return analysis.analyze(ast, exclude=AGG_DEFAULTS)
+        return analysis.analyze(ast, exclude=AGG_DEFAULTS, env=self.env)
+
+    def _variables(self) -> set[str] | None:
+        """Names of the analysed variables (following includes); None on a syntax error."""
+        found = self._analysis
+        return None if isinstance(found, TemplateSyntaxError) else set(found[0])
 
     def analyze(self) -> dict[str, InferredParam]:
         """
         The template variables, classified by how the template uses them
-        (see `query.params.analysis`). The aggregation defaults (AGG_DEFAULTS)
-        are left out: the library supplies them. Doesn't follow `{% include %}`.
+        (see `query.params.analysis`), including those of the templates it
+        includes. The aggregation defaults (AGG_DEFAULTS) are left out: the
+        library supplies them. What couldn't be followed is reported by
+        `check` (not_analysed).
 
         Raises:
         - TemplateError: The template has a syntax error.
@@ -237,7 +257,7 @@ class Query:
         found = self._analysis
         if isinstance(found, TemplateSyntaxError):
             raise _template_error(found, self, {}) from found
-        return dict(found)
+        return dict(found[0])
 
     def resolve(self) -> dict[str, EffectiveParam]:
         """
@@ -259,8 +279,9 @@ class Query:
         Issues of the meta block; of `params` against the declared parameters
         (missing_required, type_mismatch, invalid_choice); of the template
         against the meta block and `params` (missing_inferred,
-        unused_declared, undeclared). With `connection`: connection_mismatch
-        if the block declares another one. None passed counts as not passed.
+        unused_declared, undeclared, reserved_name, not_analysed). With
+        `connection`: connection_mismatch if the block declares another one.
+        None passed counts as not passed.
         A template with a syntax error gets no inferred issues (render
         reports the error).
         """
@@ -272,7 +293,9 @@ class Query:
             if connection is not None:
                 issues += check_connection(meta, connection)
         if not isinstance(self._analysis, TemplateSyntaxError):
-            issues += check_inferred(meta, self._analysis, params)
+            inferred, not_analysed = self._analysis
+            issues += not_analysed
+            issues += check_inferred(meta, inferred, params, RESERVED_NAMES)
         return issues
 
     def render(self, **params) -> 'SQL':
@@ -287,7 +310,7 @@ class Query:
         Raises:
         - ParamError: The meta block is invalid, or `params` violate the
           declared parameters. Nothing is rendered.
-        Warnings (ParamWarning): unknown_field, unused_declared.
+        Warnings (ParamWarning): unknown_field, unused_declared, reserved_name.
         - TemplateError: Rendering the query (or a file it includes) failed,
           e.g. a variable that is not passed is output.
         - KeywordError: Library keywords (where, values, ...) are invalid,
@@ -637,13 +660,13 @@ def _check_keyword_clash(query: Query, params: dict[str, Any]) -> None:
     A passed wrap keyword that is also a variable of the query would reach
     both the template and the wrapper. Only names passed in `params` count:
     a template may use such a name as an optional variable that is never
-    passed. Shared settings (the labels) are meant for both. The analysis
-    doesn't follow `{% include %}`.
+    passed. Shared settings (the labels) are meant for both. Variables of
+    included templates count; a syntax error is left to render.
     """
     passed = set(params) & set(TRIGGERS)
     if not passed:
         return
-    clash = sorted(passed & query.params())
+    clash = sorted(passed & (query._variables() or set()))
     if clash:
         names = ', '.join(f'`{name}`' for name in clash)
         raise KeywordError(

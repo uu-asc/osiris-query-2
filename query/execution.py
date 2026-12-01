@@ -601,13 +601,15 @@ def _exact_offset(settings: ConnectionSettings, sql: str, code: str) -> int | No
 
 def _param_report(sql: SQL) -> tuple[list[str] | None, list[str] | None]:
     """
-    (not_passed, unused) for QueryError, from the query `sql` was rendered
-    from. (None, None) if the analysis fails: it never replaces the original
-    error.
+    (not_passed, unused) for QueryError, from the analysis of the query `sql`
+    was rendered from (following includes; without the shared settings).
+    (None, None) if the analysis fails: it never replaces the original error.
     """
     try:
-        variables = sql.query.params()
+        variables = sql.query._variables()
     except Exception:
+        return None, None
+    if variables is None:
         return None, None
     passed = set(sql.params)
     not_passed = sorted(variables - passed - set(sql.defaults))
@@ -626,14 +628,15 @@ def _check_clash(sql: SQL) -> None:
     """
     Raise when the template uses a name execute_query consumes itself
     (EXECUTION_KEYWORDS): such a variable never gets a value through
-    execute_query, whether passed or not. A failure in the analysis is
-    ignored: it never stops a query that rendered.
+    execute_query, whether passed or not. Variables of included templates
+    count. A failure in the analysis is ignored: it never stops a query that
+    rendered.
 
     Raises:
     - KeywordError: The template uses one of these names.
     """
     try:
-        clash = EXECUTION_KEYWORDS & sql.query.params()
+        clash = EXECUTION_KEYWORDS & (sql.query._variables() or set())
     except Exception:
         return
     if clash:

@@ -25,8 +25,23 @@ to be undefined (`not x`, `x is undefined`). Macro and call-block bodies count
 as guarded: they only output when called. Anything the analysis can't follow
 (`{% set y = x %}{{ y }}`) is optional; render catches the real case.
 
-Variables are reported in order of first appearance. Includes are not
-followed (yet). The analysis never raises on a parsed template.
+Variables are reported in order of first appearance.
+
+Includes and imports (with `env`):
+- `{% include 'x.sql' %}` (also a list of names: the first that exists) is
+  followed with the guards at the include. Its variables get
+  `InferredParam.template` unless the query itself uses them. Names the
+  query or an including template stores (`{% set %}`, loop variables, macro
+  arguments) are not parameters of an included template.
+- `{% include ... without context %}` and imports without context (the
+  default) are skipped: they don't see the parameters.
+- `{% import/from ... with context %}` is followed with every use guarded
+  (only macros output).
+- A dynamic name, a template that is missing or has a syntax error, and
+  `{% extends %}` give `not_analysed` (info). An include of a template that
+  is already being followed (a cycle) is skipped.
+
+The analysis never raises on a parsed template; it returns its issues.
 """
 
 from collections.abc import Iterable
@@ -34,9 +49,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from jinja2 import meta, nodes
+from jinja2 import Environment, TemplateNotFound, TemplateSyntaxError, meta, nodes
 
-from query.params.meta import DeclaredParam, QueryMeta
+from query.params.meta import DeclaredParam, Issue, QueryMeta
 from query.params.types import is_list_type
 
 
@@ -128,13 +143,78 @@ _OPERATORS = (nodes.BinExpr, nodes.UnaryExpr, nodes.Concat)
 
 
 class _Walker:
-    def __init__(self, names: set[str]) -> None:
-        self.names = names
+    def __init__(self, exclude: set[str], env: Environment | None) -> None:
+        self.exclude = exclude
+        self.env = env
         self.seen: dict[str, list[_Seen]] = {}
+        self.origin: dict[str, str | None] = {}     # template of first use; None: the query
+        self.candidates: dict[str, str | None] = {}  # every parameter name, with its template
+        self.issues: list[Issue] = []
+        self.template: str | None = None             # template being walked; None: the query
+        self.names: set[str] = set()                  # parameter names of that template
+        self.stack: list[str] = []                    # included templates being followed
+        self.stored: set[str] = set()                 # names stored by the templates on the stack
 
     def record(self, name: str, use: _Use, guarded: bool, values: tuple[Any, ...] = ()) -> None:
         if name in self.names:
             self.seen.setdefault(name, []).append(_Seen(use, guarded, values))
+            if self.template is None or name not in self.origin:
+                self.origin[name] = self.template
+
+    def issue(self, message: str) -> None:
+        where = f"in `{self.template}`: " if self.template is not None else ''
+        self.issues.append(Issue('info', 'not_analysed', None, where + message))
+
+    def enter(self, ast: nodes.Template, template: str | None, guards: frozenset[str], soft: bool) -> None:
+        """Walk `ast` (the query, or an included template) with `guards`."""
+        saved = (self.template, self.names, self.stored)
+        self.stored = self.stored | _stored(ast)
+        names = meta.find_undeclared_variables(ast) - self.exclude
+        if template is not None:
+            names -= saved[2]                         # stored by the including templates
+            self.stack.append(template)
+        self.template, self.names = template, names
+        for name in names:
+            self.candidates.setdefault(name, template)
+        try:
+            self.stmts(ast.body, guards, soft)
+        finally:
+            if template is not None:
+                self.stack.pop()
+            self.template, self.names, self.stored = saved
+
+    def follow(self, node: nodes.Include | nodes.Import | nodes.FromImport, guards: frozenset[str], soft: bool) -> None:
+        """An include or import: walk the template it names, if it sees the context."""
+        what = 'include' if isinstance(node, nodes.Include) else 'import'
+        candidates = _static_names(node.template)
+        if candidates is None:
+            self.expr(node.template, 'other', guards, soft)
+            if node.with_context:
+                self.issue(f"{what} with a dynamic name is not followed")
+            return
+        if not node.with_context:
+            return
+        if self.env is None or self.env.loader is None:
+            self.issue(f"{what} of `{candidates[0]}` is not followed: no template loader")
+            return
+        for name in candidates:
+            if name in self.stack:
+                return                                # a cycle: already being followed
+            try:
+                source, *_ = self.env.loader.get_source(self.env, name)
+            except TemplateNotFound:
+                continue
+            except Exception as e:                    # never let the analysis raise
+                self.issue(f"{what} of `{name}` is not followed: {type(e).__name__}: {e}")
+                return
+            try:
+                ast = self.env.parse(source, name=name)
+            except TemplateSyntaxError as e:
+                self.issue(f"{what} of `{name}` is not followed: syntax error on line {e.lineno}")
+                return
+            self.enter(ast, name, guards, soft or what == 'import')
+            return
+        self.issue(f"{what} of `{' or '.join(candidates)}` is not followed: template not found")
 
     # statements
     def stmts(self, body: Iterable[nodes.Node], guards: frozenset[str], soft: bool) -> None:
@@ -153,6 +233,11 @@ class _Walker:
                 self.expr(node.test, 'test', guards, soft)
             self.stmts(node.body, guards, soft)
             self.stmts(node.else_, guards, soft)
+        elif isinstance(node, (nodes.Include, nodes.Import, nodes.FromImport)):
+            self.follow(node, guards, soft)
+        elif isinstance(node, nodes.Extends):
+            self.expr(node.template, 'other', guards, soft)
+            self.issue('extends is not followed')
         elif isinstance(node, (nodes.Macro, nodes.CallBlock)):
             if isinstance(node, nodes.CallBlock):
                 self.expr(node.call, 'other', guards, soft)
@@ -278,6 +363,21 @@ def _compared_literals(node: nodes.Compare) -> tuple[Any, ...] | None:
     return tuple(values)
 
 
+def _static_names(node: nodes.Node) -> list[str] | None:
+    """Template names of an include or import: a literal or a list of literals; None if dynamic."""
+    literal = _literal(node)
+    if isinstance(literal, str):
+        return [literal]
+    if isinstance(literal, (list, tuple)) and literal and all(isinstance(n, str) for n in literal):
+        return list(literal)
+    return None
+
+
+def _stored(ast: nodes.Template) -> set[str]:
+    """Names `ast` stores anywhere: `{% set %}`, loop targets, macro arguments."""
+    return {n.name for n in ast.find_all(nodes.Name) if n.ctx in ('store', 'param')}
+
+
 def _defined_if_true(test: nodes.Node) -> frozenset[str]:
     """Names that must be defined when `test` is true."""
     if isinstance(test, nodes.Name):
@@ -306,7 +406,7 @@ def _defined_if_false(test: nodes.Node) -> frozenset[str]:
 
 
 # region combine
-def _inferred(name: str, seen: list[_Seen]) -> InferredParam:
+def _inferred(name: str, seen: list[_Seen], template: str | None) -> InferredParam:
     uses = {s.use for s in seen}
     if _Use.ATTR in uses:
         kind = ParamKind.OBJECT
@@ -331,7 +431,7 @@ def _inferred(name: str, seen: list[_Seen]) -> InferredParam:
                 if not any(_same(v, f) for f in found):
                     found.append(v)
         choices = tuple(found)
-    return InferredParam(name, kind, optional, default, choices)
+    return InferredParam(name, kind, optional, default, choices, template)
 
 
 def _same(a: Any, b: Any) -> bool:
@@ -339,20 +439,29 @@ def _same(a: Any, b: Any) -> bool:
     return type(a) is type(b) and a == b
 
 
-def analyze(ast: nodes.Template, exclude: Iterable[str] = ()) -> dict[str, InferredParam]:
+def analyze(
+    ast: nodes.Template,
+    exclude: Iterable[str] = (),
+    env: Environment | None = None,
+) -> tuple[dict[str, InferredParam], list[Issue]]:
     """
-    The template variables of `ast` (as `find_undeclared_variables` gives
-    them, minus `exclude`), classified by their use, in order of first
-    appearance.
+    The template variables of `ast` and of the templates it includes (as
+    `find_undeclared_variables` gives them, minus `exclude`), classified by
+    their use, in order of first appearance; and the issues (not_analysed).
+    Includes and imports are followed through `env`'s loader.
     """
-    names = meta.find_undeclared_variables(ast) - set(exclude)
-    walker = _Walker(names)
-    walker.stmts(ast.body, frozenset(), soft=False)
-    found = {name: _inferred(name, seen) for name, seen in walker.seen.items()}
+    walker = _Walker(set(exclude), env)
+    walker.enter(ast, None, frozenset(), soft=False)
+    found = {
+        name: _inferred(name, seen, walker.origin[name])
+        for name, seen in walker.seen.items()
+    }
     # A name find_undeclared_variables reports but the walk didn't see.
-    for name in sorted(names - found.keys()):
-        found[name] = InferredParam(name, ParamKind.UNKNOWN, optional=True)
-    return found
+    for name in sorted(walker.candidates.keys() - found.keys()):
+        found[name] = InferredParam(
+            name, ParamKind.UNKNOWN, optional=True, template=walker.candidates[name],
+        )
+    return found, walker.issues
 
 
 # region resolve
